@@ -58,8 +58,8 @@ Run by the maintainer on the reference setup below, with the installer built by 
 
 The navigation crash was fixed after this test. On hosted Windows, automated tests
 clicked **Connect Home Assistant** in the packaged app, opened setup and returned to
-**Displays**. Clicks on every sidebar page also passed. A test script error interrupted
-the separate check after keeping one layout and undoing another. That check needs a rerun.
+**Displays**. Clicks on every sidebar page passed, and so did the sequence that keeps one
+layout, undoes another and then connects, with simulated layout changes.
 The original sequence still needs verification on the reference PC.
 
 Removal messages have since changed. The new dialogs still need a Windows desktop test.
