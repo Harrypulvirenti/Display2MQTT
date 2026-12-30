@@ -830,7 +830,7 @@ mod sim {
         let dir = c.0.join("Display2MQTT/sim");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("watchdog.log"), vec![b'x'; 4096]).unwrap();
-        let result = c.fault("profiles apply dp_only --temporary 1", 0, "stall-wait");
+        let result = c.fault("profiles apply dp_only --temporary 3", 0, "stall-wait");
         assert_eq!(result["outcome"], "rolled_back");
         let log = fs::read_to_string(dir.join("watchdog.log")).unwrap();
         assert!(log.contains("restored") && log.len() <= 4096);
@@ -908,12 +908,12 @@ mod sim {
         let c = Case::new();
         c.init();
         let start = Instant::now();
-        c.run("profiles apply dp_only --temporary 1", 0);
-        assert!(start.elapsed() >= Duration::from_secs(1));
+        c.run("profiles apply dp_only --temporary 3", 0);
+        assert!(start.elapsed() >= Duration::from_secs(3));
         for input in ["", "\n", "other\n", "silent", "keep\n"] {
             let start = Instant::now();
             let mut child = c
-                .command("profiles apply dp_only --confirm 1")
+                .command("profiles apply dp_only --confirm 3")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -926,7 +926,7 @@ mod sim {
             let o = child.wait_with_output().unwrap();
             assert!(o.status.success(), "{o:?}");
             if input == "silent" {
-                assert!(start.elapsed() >= Duration::from_secs(1));
+                assert!(start.elapsed() >= Duration::from_secs(3));
             }
             assert_eq!(
                 c.run("status", 0)["profile"],

@@ -9,12 +9,26 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+// Each simulated CLI and watchdog has its own process. Both read the same
+// absolute deadline from the pending journal.
+#[cfg(feature = "sim")]
+pub(super) static HANDOFF_LIMIT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+
 pub fn now() -> Duration {
     #[cfg(feature = "sim")]
     {
-        std::time::SystemTime::now()
+        let wall = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // Keep delivery inside the test window even if either guard is
+        // descheduled. Resume wall time on a broken or missing handoff.
+        if let Some(&limit) = HANDOFF_LIMIT.get()
+            && wall < limit + Duration::from_secs(5)
+        {
+            return wall.min(limit);
+        }
+        wall
     }
     #[cfg(not(feature = "sim"))]
     {

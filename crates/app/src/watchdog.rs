@@ -79,7 +79,11 @@ impl Supervisor {
             }
         }
         if fault("stall-wait") {
-            thread::sleep(Duration::from_secs(2))
+            // Let the watchdog enforce expiry before the foreground can act.
+            let start = Instant::now();
+            while self.running() && start.elapsed() < Duration::from_secs(8) {
+                thread::sleep(STEP);
+            }
         }
     }
     pub fn finish(&self) {
@@ -315,6 +319,35 @@ pub fn guard(
     let engine = rt.engine(&store);
     #[cfg(feature = "sim")]
     crate::sim::delay_survivor(rt);
+    #[cfg(feature = "sim")]
+    let mut input = {
+        let deadline = state.deadline();
+        let mut trace = fault("late-forward");
+        if trace {
+            platform::HANDOFF_LIMIT
+                .set(deadline + Duration::from_millis(50))
+                .unwrap();
+        }
+        move || {
+            let event = input();
+            if trace && let GuardInput::Keep(at) = event {
+                trace = false;
+                let received = now();
+                assert!(at < deadline);
+                let name = if rt.watching {
+                    "peer-receipt"
+                } else {
+                    "local-receipt"
+                };
+                fs::write(
+                    rt.dir.join(name),
+                    (received - deadline).as_millis().to_string(),
+                )
+                .unwrap();
+            }
+            event
+        }
+    };
     loop {
         match engine.guard_step(&mut state, input()) {
             GuardDecision::Leave => return None,

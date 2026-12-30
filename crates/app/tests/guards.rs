@@ -99,10 +99,10 @@ fn finish(mut p: Child) {
 #[test]
 fn session_returns_after_expiry() {
     let c = Case::new();
-    let mut p = c.begin(1, "");
+    let mut p = c.begin(3, "");
     let flag = c.dir().join("session-unavailable");
     fs::write(&flag, []).unwrap();
-    sleep(Duration::from_millis(1500));
+    sleep(Duration::from_millis(3500));
     let stayed = p.try_wait().unwrap().is_none() && c.profile() == "dp_only";
     fs::remove_file(flag).unwrap();
     finish(p);
@@ -113,7 +113,7 @@ fn session_returns_after_expiry() {
 fn unreadable(permanent: bool) {
     use std::os::unix::fs::PermissionsExt;
     let c = Case::new();
-    let mut p = c.begin(1, "");
+    let mut p = c.begin(3, "");
     let j = c.dir().join("journal.json");
     fs::set_permissions(&j, fs::Permissions::from_mode(0o000)).unwrap();
     sleep(Duration::from_millis(400));
@@ -144,15 +144,21 @@ fn verify_keep(success: bool) {
     assert!(c.cmd("restore --extend").output().unwrap().status.success());
     let path = c.dir().join("layout.json");
     let old = fs::read(&path).unwrap();
-    let mut p = c.begin(1, "");
+    let mut p = c.begin(3, "");
     let target = fs::read(&path).unwrap();
     fs::write(&path, old).unwrap();
     p.stdin.take().unwrap().write_all(b"keep\n").unwrap();
-    sleep(Duration::from_millis(1300));
+    sleep(Duration::from_millis(3300));
     if success {
         fs::write(&path, target).unwrap()
     }
-    finish(p);
+    wait(|| p.try_wait().unwrap().is_some());
+    let out = p.wait_with_output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(if success { 0 } else { 6 }),
+        "{out:?}"
+    );
     if success {
         assert_eq!(c.state()["committed"]["persisted"], true);
         assert_eq!(c.profile(), "dp_only")
@@ -345,18 +351,29 @@ fn read_only_filesystem_keeps_lock_and_session_checks() {
 #[test]
 fn keep_queued_while_mutex_is_busy() {
     let c = Case::new();
-    let mut p = c.begin(1, "");
+    let mut p = c.begin(3, "keep-receipt");
     let lock = fs::File::options()
         .write(true)
         .open(c.dir().join("fixture.lock"))
         .unwrap();
     lock.lock().unwrap();
     sleep(Duration::from_millis(650));
-    p.stdin.take().unwrap().write_all(b"keep\n").unwrap();
-    sleep(Duration::from_millis(650));
+    keep(&mut p);
+    // Require a timely receipt, then prevent either guard settling until
+    // after the full confirmation period, regardless of startup latency.
+    wait(|| c.dir().join("forwarded").exists());
+    sleep(Duration::from_secs(3));
+    assert!(p.try_wait().unwrap().is_none());
     drop(lock);
-    finish(p);
+    wait(|| p.try_wait().unwrap().is_some());
+    let out = p.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["outcome"],
+        "applied"
+    );
     assert_eq!(c.state()["committed"]["persisted"], true);
+    assert_eq!(c.profile(), "dp_only");
 }
 #[cfg(unix)]
 #[test]
@@ -399,7 +416,7 @@ fn blind_sequential() {
 
 fn missing_entry(damaged: bool, another: bool) {
     let c = Case::new();
-    let p = c.begin(1, "");
+    let p = c.begin(3, "");
     let file = c.dir().join("journal.json");
     if damaged {
         fs::write(&file, b"{").unwrap()
@@ -443,7 +460,8 @@ fn damaged_without_command() {
 #[cfg(unix)]
 fn delayed_session(stop: &str) {
     let c = Case::new();
-    let mut p = c.begin(2, "keep-receipt");
+    let mut p = c.begin(4, "keep-receipt");
+    let prompted = Instant::now();
     let flag = c.dir().join("session-unavailable");
     fs::write(&flag, []).unwrap();
     let signal = |p: &Child, s: &str| {
@@ -472,9 +490,14 @@ fn delayed_session(stop: &str) {
         wait(|| c.dir().join("forwarded").exists());
         signal(&p, "-STOP")
     }
-    sleep(Duration::from_millis(1350));
+    // Keep the session unavailable through expiry, including when the
+    // foreground is suspended. Only the peer can settle before SIGCONT.
+    sleep(Duration::from_millis(4500).saturating_sub(prompted.elapsed()));
     fs::remove_file(&flag).unwrap();
-    sleep(Duration::from_millis(1500));
+    wait(|| {
+        let state = c.state();
+        state == "rolled_back" || state.get("committed").is_some()
+    });
     let state = c.state();
     if !stop.is_empty() {
         signal(&p, "-CONT")
@@ -546,7 +569,7 @@ fn publication_is_bounded() {
 #[test]
 fn timely_keep_restored_by_peer_exits_six() {
     let c = Case::new();
-    let mut p = c.begin(1, "");
+    let mut p = c.begin(3, "");
     let file = c.dir().join("journal.json");
     fs::remove_file(file).unwrap();
     keep(&mut p);
@@ -557,12 +580,38 @@ fn timely_keep_restored_by_peer_exits_six() {
 #[test]
 fn deadline_handoff_allowance() {
     let c = Case::new();
-    // Forward 10 ms after the deadline to leave room for scheduling.
-    // Core's deadline_allows_delivery_only checks the exact 100 ms boundary.
-    let p = c.begin(1, "late-forward");
-    accepted(p);
+    // The stdin reader timestamps keep before expiry and delays the real
+    // pipe write until after expiry. Both guard clocks pause inside the
+    // allowance. Core tests the exact 100 ms boundary.
+    let mut p = c.begin(3, "late-forward");
+    keep(&mut p);
+    wait(|| p.try_wait().unwrap().is_some());
+    let out = p.wait_with_output().unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let state = c.state();
+    let profile = c.profile();
+    // Either guard can settle the journal before its peer consumes keep.
+    let receipts: Vec<_> = ["local-receipt", "peer-receipt"]
+        .into_iter()
+        .filter_map(|name| match fs::read_to_string(c.dir().join(name)) {
+            Ok(ms) => Some((name, ms.parse::<u64>().unwrap())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => panic!("{name}: {e}"),
+        })
+        .collect();
+    eprintln!(
+        "late-forward: {} ({}) profile={profile} journal={state} receipt_ms_after_expiry={receipts:?}",
+        report["outcome"], out.status
+    );
+    assert!(!receipts.is_empty());
+    assert!(receipts.iter().all(|(_, ms)| (1..100).contains(ms)));
     assert!(c.dir().join("forwarded").exists());
-    assert_eq!(c.profile(), "dp_only");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["outcome"], "applied");
+    assert_eq!(report["persisted"], true);
+    assert_eq!(state["committed"]["persisted"], true);
+    assert_eq!(profile, "dp_only");
 }
 #[test]
 fn doctor_bounds_exit_after_ready() {
@@ -802,17 +851,19 @@ slot_cases!(
 #[test]
 fn simultaneous_tests_claim_one_slot() {
     let c = Case::new();
-    fs::create_dir_all(c.dir()).unwrap();
-    let gate = fs::File::create(c.dir().join("fixture.lock")).unwrap();
-    gate.lock().unwrap();
+    // Keep the winner pending until the other process has been refused.
+    // A gate on the display mutex can time out both contenders.
     let mut children = ["dp_only", "hdmi_only"].map(|profile| {
-        c.cmd(&format!("profiles apply {profile} --temporary 2"))
+        c.cmd(&format!("profiles apply {profile} --confirm 15"))
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn_owned()
     });
-    sleep(Duration::from_millis(100));
-    drop(gate);
+    wait(|| children.iter_mut().any(|p| p.try_wait().unwrap().is_some()));
+    for p in &mut children {
+        drop(p.stdin.take());
+    }
     let mut codes = children
         .each_mut()
         .map(|p| p.wait().unwrap().code().unwrap());
@@ -832,7 +883,7 @@ fn abandoned_slot_repairs_before_new_test() {
     assert_eq!(out.status.code(), Some(42));
     assert_eq!(c.profile(), "dp_only");
     let out = c
-        .cmd("profiles apply hdmi_only --temporary 1")
+        .cmd("profiles apply hdmi_only --temporary 3")
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -1077,7 +1128,7 @@ fn interrupted_acceptance(blocked: bool, test: bool) {
     }
     if test {
         assert!(
-            c.cmd("profiles apply hdmi_only --temporary 1")
+            c.cmd("profiles apply hdmi_only --temporary 3")
                 .output()
                 .unwrap()
                 .status
