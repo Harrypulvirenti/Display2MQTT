@@ -646,39 +646,36 @@ mod controls {
             owner.pid.as_ref().unwrap().0.try_clone().unwrap(),
         );
         drop(owner);
-        std::thread::scope(|s| {
-            s.spawn(move || {
-                std::thread::sleep(Duration::from_millis(60));
-                drop(copies);
-            });
-            assert_eq!(request_quit(d.path()).unwrap(), Quit::Absent);
-        });
+        // Ownership must end even while both inherited descriptors stay open.
+        let result = quit_retry(d.path(), |_| panic!("inherited lock still held"));
+        assert_eq!(result.unwrap(), Quit::Absent);
+        drop(copies);
     }
     #[test]
     fn short_foreign_lock_does_not_lose_quiet_start() {
         let d = tempfile::tempdir().unwrap();
         let other = lock_file(&d.path().join("ui.lock")).unwrap();
         other.try_lock().unwrap();
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                std::thread::sleep(Duration::from_millis(40));
-                other.unlock().unwrap();
-            });
-            assert!(claim_mode(d.path(), true).unwrap().is_some());
+        let mut held = Some(Held(other));
+        let result = claim_retry(d.path(), true, |_| {
+            drop(held.take().expect("unexpected second retry"));
+            true
         });
+        assert!(held.is_none(), "expected lock contention");
+        assert!(result.unwrap().is_some());
     }
     #[test]
     fn short_foreign_lock_is_not_a_running_tray() {
         let d = tempfile::tempdir().unwrap();
         let other = lock_file(&d.path().join("ui.lock")).unwrap();
         other.try_lock().unwrap();
-        std::thread::scope(|scope| {
-            scope.spawn(move || {
-                std::thread::sleep(Duration::from_millis(40));
-                other.unlock().unwrap();
-            });
-            assert_eq!(request_quit(d.path()).unwrap(), Quit::Absent);
+        let mut held = Some(Held(other));
+        let result = quit_retry(d.path(), |_| {
+            drop(held.take().expect("unexpected second retry"));
+            true
         });
+        assert!(held.is_none(), "expected lock contention");
+        assert_eq!(result.unwrap(), Quit::Absent);
     }
     #[test]
     fn quiet_wait_preserves_manual_request() {

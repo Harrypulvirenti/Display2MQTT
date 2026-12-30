@@ -36,21 +36,42 @@ $button = [System.Windows.Automation.PropertyCondition]::new(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::Button)
 
-function Find-Control([string]$Label, $Condition = $button) {
+function Test-PointerTarget($Box, [string]$Label) {
+    $x = [int]($Box.Left + $Box.Width / 2)
+    $y = [int]($Box.Top + $Box.Height / 2)
+    if (![Pointer]::SetCursorPos($x, $y)) { throw 'Input desktop unavailable' }
+    Start-Sleep -Milliseconds 150
+    $hit = [System.Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x,$y))
+    if (!$hit) { return $false }
+    $target = $hit.Current
+    if (!$target) { return $false }
+    if ($target.ProcessId -ne $UiProcess) { throw 'Pointer target covered' }
+    $hitName = $target.Name
+    if (!$hitName) { return $false }
+    if ($hitName -ne $Label) { throw 'Wrong pointer target' }
+    return $true
+}
+
+function Find-Control([string]$Label, $Condition = $button, [switch]$PointerClick) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $seen = $false
     while ($timer.Elapsed.TotalSeconds -lt 15) {
         if ($process.HasExited) { throw "UI exited waiting for $Label" }
         try {
             foreach ($window in $root.FindAll($children, $mine)) {
-                if ($window.Current.IsOffscreen) { continue }
+                $windowInfo = $window.Current
+                if (!$windowInfo -or $windowInfo.IsOffscreen) { continue }
                 $seen = $true
                 foreach ($element in $window.FindAll($descendants, $Condition)) {
                     $info = $element.Current
-                    if (($info.Name -eq $Label -or $info.Name.StartsWith("$Label, ")) -and
-                        $info.IsEnabled -and !$info.IsOffscreen -and !$info.BoundingRectangle.IsEmpty) {
-                        return $element
-                    }
+                    if (!$info) { continue }
+                    # A refresh can temporarily leave a control without a name.
+                    $name = $info.Name
+                    if (!$name -or ($name -ne $Label -and !$name.StartsWith("$Label, "))) { continue }
+                    $box = $info.BoundingRectangle
+                    if (!$info.IsEnabled -or $info.IsOffscreen -or !$box -or $box.IsEmpty) { continue }
+                    if ($PointerClick -and !(Test-PointerTarget $box $Label)) { continue }
+                    return $element
                 }
             }
         } catch [System.Windows.Automation.ElementNotAvailableException] {
@@ -63,17 +84,9 @@ function Find-Control([string]$Label, $Condition = $button) {
 
 function Press-Button([string]$Label, [switch]$PointerClick) {
     Write-Host "Waiting for $Label"
-    $element = Find-Control $Label
+    # Retry only the lookup. Never repeat a click or invocation.
+    $element = Find-Control $Label -PointerClick:$PointerClick
     if ($PointerClick) {
-        $box = $element.Current.BoundingRectangle
-        $x = [int]($box.Left + $box.Width / 2)
-        $y = [int]($box.Top + $box.Height / 2)
-        if (![Pointer]::SetCursorPos($x, $y)) { throw 'Input desktop unavailable' }
-        Start-Sleep -Milliseconds 150
-        $hit = [System.Windows.Automation.AutomationElement]::FromPoint([Windows.Point]::new($x,$y))
-        if (!$hit -or $hit.Current.ProcessId -ne $UiProcess -or $hit.Current.Name -ne $Label) {
-            throw 'Pointer target unavailable or covered'
-        }
         Write-Host "Pointer click $Label"
         if (![Pointer]::Click()) { throw 'Pointer input unavailable' }
     } else {
