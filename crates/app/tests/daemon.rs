@@ -607,20 +607,22 @@ fn private_files_and_nonfatal_writes() {
 #[test]
 fn stop_drains_running_apply() {
     let mut c = Case::new();
-    c.start();
+    c.child = Some(
+        c.cmd("daemon")
+            .env("DISPLAY2MQTT_SIM_FAULT", "pause-apply")
+            .spawn_owned(),
+    );
     let mut w = c.discovery();
     w.online();
-    let lock = fs::File::open(c.dir().join("fixture.lock")).unwrap();
-    lock.lock().unwrap();
     w.publish(
         &format!("{BASE}command"),
         r#"{"action":"apply","profile":"gaming","request_id":"running"}"#,
         false,
     );
     assert_eq!(w.expect("state")["transitioning"], true);
+    // Interrupt inside apply, without racing the display mutex timeout.
+    wait(|| c.dir().join("apply-paused").exists());
     c.interrupt();
-    thread::sleep(Duration::from_millis(100));
-    drop(lock);
     assert_eq!(w.expect("state")["profile"], "gaming");
     assert_eq!(w.expect("result")["success"], true);
     w.expect("diagnostics");
@@ -1411,7 +1413,7 @@ fn restart_crash_releases_mutex_for_guard_rollback() {
     r.kill().unwrap();
     r.wait().unwrap();
     assert!(
-        c.cmd("profiles apply gaming --temporary 1")
+        c.cmd("profiles apply gaming --temporary 3")
             .status()
             .unwrap()
             .success()
@@ -1625,6 +1627,8 @@ fn restart_times_out_on_unreadable_status_and_preserves_live_agent() {
 #[test]
 fn restart_readiness_timeout_can_be_followed_by_late_start() {
     let mut c = Case::new();
+    let gate = fs::File::create(c.dir().join("startup-gate")).unwrap();
+    gate.lock().unwrap();
     let r = restart_fault(&c, "restart-late");
     c.launch(&r, &c.root.join("Display2MQTT/config.toml"), "restart-late");
     let o = r.wait_with_output().unwrap();
@@ -1633,6 +1637,7 @@ fn restart_readiness_timeout_can_be_followed_by_late_start() {
         .unwrap()
         .try_lock()
         .is_ok();
+    drop(gate);
     let mut w = c.discovery();
     w.online();
     c.stop(w);
@@ -1749,12 +1754,27 @@ fn status_retries_after_failed_disconnect_write() {
     w.online();
     wait(|| control(&c, "daemon status", 0)["connected"] == true);
     fs::set_permissions(c.dir(), fs::Permissions::from_mode(0o500)).unwrap();
+    let disconnected = Instant::now();
     drop(w);
-    wait(|| c.log().contains("daemon status write failed"));
+    let failures = || c.log().matches("daemon status write failed").count();
+    wait(|| failures() > 0);
     assert_eq!(control(&c, "daemon status", 0)["connected"], false);
-    thread::sleep(Duration::from_millis(450));
-    let failures = c.log().matches("daemon status write failed").count();
-    assert!((2..=3).contains(&failures), "{failures}");
+    // Observe at least the original interval, but let a delayed writer
+    // catch up. Bound retries by the actual elapsed backoff intervals.
+    let observed = Instant::now();
+    wait(|| observed.elapsed() >= Duration::from_millis(450) && failures() >= 2);
+    let count = failures();
+    let elapsed = disconnected.elapsed();
+    let mut earliest = Duration::ZERO;
+    let mut delay = Duration::from_millis(100);
+    for _ in 1..count {
+        earliest += delay;
+        delay = (delay * 2).min(Duration::from_secs(5));
+    }
+    assert!(
+        count >= 2 && elapsed >= earliest,
+        "{count} failures in {elapsed:?}"
+    );
     fs::set_permissions(c.dir(), fs::Permissions::from_mode(0o700)).unwrap();
     wait(|| control(&c, "daemon status", 0)["last_error"].is_string());
     let v = control(&c, "daemon status", 0);

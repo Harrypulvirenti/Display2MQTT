@@ -29,6 +29,12 @@ use std::{
 };
 
 static STOP: AtomicBool = AtomicBool::new(false);
+
+#[cfg(feature = "sim")]
+pub(crate) fn stop_requested() -> bool {
+    STOP.load(Ordering::Acquire)
+}
+
 pub fn stop() -> Result<Report, Problem> {
     #[cfg(all(windows, not(feature = "sim")))]
     {
@@ -156,7 +162,11 @@ fn serve(rt: Runtime, path: Result<PathBuf, Problem>, background: bool) -> Resul
     let status = Status::start(rt.dir.clone(), snapshot.clone());
     #[cfg(feature = "sim")]
     if std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() == Ok("restart-late") {
-        thread::sleep(Duration::from_secs(1));
+        // The test releases startup after observing the restart timeout.
+        std::fs::File::open(rt.dir.join("startup-gate"))
+            .unwrap()
+            .lock()
+            .unwrap();
     }
     let text = retry::attempt(
         || std::fs::read_to_string(&path),

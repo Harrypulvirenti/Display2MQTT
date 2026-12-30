@@ -192,6 +192,17 @@ impl DisplayBackend for Device {
         }
         let b = self.read()?;
         let mut fault = self.fault.borrow_mut();
+        if *fault == "pause-apply" {
+            let start = std::time::Instant::now();
+            fs::write(self.file.with_file_name("apply-paused"), []).unwrap();
+            while !crate::daemon::stop_requested() {
+                if start.elapsed() >= std::time::Duration::from_secs(8) {
+                    return Err(failed(Operation::Apply));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            fault.clear();
+        }
         match fault.as_str() {
             "rollback" => b.push(SimStep::Fail(failed(Operation::Apply))),
             "recovery" => b.push(SimStep::Partial(Topology { outputs: vec![] })),

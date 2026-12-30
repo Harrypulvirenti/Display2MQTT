@@ -79,7 +79,11 @@ impl Supervisor {
             }
         }
         if fault("stall-wait") {
-            thread::sleep(Duration::from_secs(2))
+            // Let the watchdog enforce expiry before the foreground can act.
+            let start = Instant::now();
+            while self.running() && start.elapsed() < Duration::from_secs(8) {
+                thread::sleep(STEP);
+            }
         }
     }
     pub fn finish(&self) {
