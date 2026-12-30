@@ -24,6 +24,14 @@ If you already use it, keep your existing users and settings.
 A separate login lets you change the PC password without changing the others.
 By itself it does not limit which messages a login can send.
 
+### Find Home Assistant’s own login
+
+1. Open *Settings → Devices & services → MQTT*. Find the broker entry.
+2. Open the three-dot menu beside that entry and choose *Reconfigure*.
+3. Read *Username* and close the window without saving. Keep that name
+   handy for the access list. Home Assistant can use a different login
+   from both `homeassistant` and `addons`. See [MQTT broker settings](https://www.home-assistant.io/integrations/mqtt/).
+
 ### Optional access list
 
 *Read this before changing anything.* When the broker enforces an access
@@ -66,7 +74,10 @@ topic write homeassistant/device/display2mqtt_gaming-pc/config
 topic read  homeassistant/status
 ```
 
-3. Add a `user` line and the topics each remaining login needs. Keep the
+3. If the *Username* you found above is different from both built-in
+   accounts, add a separate `user` line with that exact name and put
+   `topic readwrite #` on the next line for Home Assistant. Add a `user`
+   line and the topics each remaining login needs. Keep the
    PC’s two control topics (`command` and `profile/set`) read-only for the
    PC. Avoid giving other devices permission to write to them.
 4. In the same folder, create `acl.conf` with this single line for the
@@ -89,6 +100,36 @@ To go back, restore your saved files and settings and restart the app.
 If you started with custom settings off, set `customize.active` back to
 `false`. If you already used other custom files, keep them enabled and
 undo only the access list changes.
+
+## Choose how the PC connects
+
+Display2MQTT turns on **Encrypt connection** for a new connection.
+The Mosquitto app needs a certificate and its matching key to offer
+encryption. Choose the settings for your broker before entering the PC
+password.
+
+- *With a certificate*, follow the [Mosquitto app’s certificate instructions](https://github.com/home-assistant/app-mosquitto/blob/main/mosquitto/DOCS.md#option-certfile).
+  Use a broker address that matches the certificate and make sure Windows
+  trusts it. Leave **Encrypt connection** on. The usual **Port** is `8883`.
+- *Without a certificate*, only use this option on a home network you
+  trust. Anyone who can watch the traffic can read your password and commands.
+  The usual unencrypted **Port** is `1883`.
+
+### If you choose to connect without encryption
+
+Only follow these steps if you know the broker has no certificate.
+A failed test can have other causes.
+
+1. On the connection screen, leave the suggested **Port** untouched.
+   Enter **Broker address**, **Device name** and **User name**, choose
+   **Add password**, enter the PC login password and choose **Test connection**.
+2. After an encrypted test fails, the window offers **Try without encryption**.
+   Read the warning before choosing it. This turns encryption off and
+   automatically runs the test again. The default port changes to `1883`.
+   You cannot turn off **Encrypt connection** directly.
+3. If you typed a port yourself, the window keeps it. Check **Port**.
+   If necessary, change it to `1883`, enter the password again and choose
+   **Test connection**. Look for *Connected and signed in* before saving.
 
 ## Prepare the PC
 
@@ -125,9 +166,11 @@ each automation before enabling it again.
    integration → Display2MQTT* and enter the device ID and topic prefix
    (normally `display2mqtt`). A saved announcement can outlive a PC.
    If setup fails, check the device ID, connection and PC version.
-4. All layouts already allowed on the PC appear under their own names.
-   If none are allowed, setup still finishes. Allow a layout in Display2MQTT
-   and choose *Configure* in Home Assistant to show it. Use *Configure* to
+4. All layouts already allowed on the PC appear immediately. Names like
+   `unknown` get a label such as `unknown (layout)` so you can tell them
+   apart from Home Assistant’s status messages. If none are allowed, setup
+   still finishes. Allow a layout in Display2MQTT and choose *Configure*
+   in Home Assistant to show it. Use *Configure* to
    add layouts allowed later, hide layouts or give them distinct names.
    If you withdraw approval on the PC, the button becomes unavailable
    and keeps its name for when the layout returns.

@@ -67,13 +67,25 @@ def displays(data, device_id):
             or not isinstance(data["displays"], list)
             or (data["profile"] is not None and not profile(data["profile"]))):
         raise ValueError
+    total = data["active_display_count"]
+    unknown = data["unknown_active_displays"]
+    if not unsigned(total) or not unsigned(unknown):
+        raise ValueError
     active = {}
+    primary = None
     for display in data["displays"]:
         alias = display["id"]
         if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", alias) or alias in active
-                or not isinstance(display["active"], bool)):
+                or not all(isinstance(display[k], bool) for k in ("active", "available", "primary"))
+                or (display["active"] and not display["available"])
+                or (display["primary"] and not display["active"])):
             raise ValueError
         active[alias] = display["active"]
+        # State::observed reports the first configured primary, if any.
+        if display["primary"] and primary is None:
+            primary = alias
+    if total != sum(active.values()) + unknown or data["primary_display"] != primary:
+        raise ValueError
     return active
 
 

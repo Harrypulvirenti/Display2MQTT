@@ -456,3 +456,100 @@ def test_confirmation_needs_no_options():
     for language, instruction in [("en", "Configure"), ("it", "Configura")]:
         config = json.loads((translations / f"{language}.json").read_text())["config"]
         assert instruction not in config["step"]["confirm"]["description"]
+
+
+@pytest.mark.parametrize("changes", [
+    {"displays": [], "primary_display": None},
+    {"displays": [], "unknown_active_displays": 1},
+    {"active_display_count": True},
+    {"active_display_count": 0, "unknown_active_displays": -1},
+    {"unknown_active_displays": False},
+    {"unknown_active_displays": 1},
+    {"primary_display": "other"},
+    {"primary_display": None},
+    {"displays": [dict(STATE["displays"][0], primary=False)]},
+    {"displays": [dict(STATE["displays"][0], primary=1)]},
+    {"displays": [dict(STATE["displays"][0], active=False)], "active_display_count": 0},
+    {"displays": [dict(STATE["displays"][0], available=False)]},
+])
+async def test_inconsistent_state_keeps_entities(hass, pc, entity_registry, changes):
+    send(hass, "state", dict(STATE, profile="A B", **changes))
+    await hass.async_block_till_done()
+    assert entity_registry.async_get("binary_sensor.desk_dp")
+    assert hass.states.is_state("binary_sensor.desk_dp", "on")
+    assert hass.states.is_state("select.desk_layout", "Work")
+    # An unconfigured active output can be the primary display.
+    send(hass, "state", dict(STATE, profile=None, active_display_count=2,
+                             unknown_active_displays=1, primary_display=None,
+                             displays=[dict(STATE["displays"][0], primary=False)]))
+    await hass.async_block_till_done()
+    assert hass.states.is_state("select.desk_layout", "unknown")
+
+
+async def test_reserved_labels(hass, mqtt_mock):
+    profiles = ["unknown", "Unavailable", "unknown (layout)", "UNKNOWN", "Desk"]
+    flow = hass.config_entries.flow
+    step = await flow.async_init(DOMAIN, context={"source": "user"},
+                                 data={"device_id": "desk", "topic_prefix": DOMAIN})
+    with patch("custom_components.display2mqtt.config_flow.check_pc", return_value=(None, profiles)):
+        result_step = await flow.async_configure(step["flow_id"], {})
+    entry = result_step["result"]
+    labels = entry.options["layouts"]
+    assert list(labels) == profiles
+    assert labels["unknown (layout)"] == "unknown (layout)"
+    assert labels["Desk"] == "Desk"
+    folded = {name.casefold() for name in labels.values()}
+    assert len(folded) == len(profiles)
+    assert folded.isdisjoint({"unknown", "unavailable"})
+    await hass.async_block_till_done()
+    send(hass, "diagnostics", dict(DIAG, profiles=profiles))
+    send(hass, "availability", "online")
+    send(hass, "state", dict(STATE, profile="unknown"))
+    await hass.async_block_till_done()
+    assert hass.states.is_state("select.desk_layout", labels["unknown"])
+    assert entry.runtime_data.choices[labels["unknown"]] == "unknown"
+
+    options = hass.config_entries.options
+    step = await options.async_init(entry.entry_id)
+    await options.async_configure(step["flow_id"], {"profiles": profiles})
+    for name in profiles:
+        saved = await options.async_configure(step["flow_id"], {"name": labels[name]})
+        assert not saved.get("errors")
+    assert saved["data"]["layouts"] == labels
+    await hass.async_block_till_done()
+
+
+async def test_options_reject_reserved_name(hass, pc):
+    send(hass, "diagnostics", dict(DIAG, profiles=["unknown"]))
+    await hass.async_block_till_done()
+    options = hass.config_entries.options
+    step = await options.async_init(pc.entry_id)
+    await options.async_configure(step["flow_id"], {"profiles": ["unknown"]})
+    result_step = await options.async_configure(step["flow_id"], {"name": "unknown"})
+    assert result_step["errors"]["name"] == "invalid"
+
+
+def test_connection_guide():
+    guide = " ".join(Path("docs/home-assistant.md").read_text().split())
+    before = guide.split("[Connect the PC]")[0]
+    assert "8883" in before and "1883" in before
+    assert "certificate" in before and "Encrypt connection" in before
+    assert before.index("Test connection") < before.index("Try without encryption")
+    assert "password and commands" in before and "automatically" in before
+
+
+@pytest.mark.parametrize("mqtt_config_entry_data", [{"broker": "mock-broker", "protocol": "5",
+                                                     "username": "synthetic-client"}])
+async def test_broker_login_guide(hass, mqtt_mock):
+    entry = hass.config_entries.async_entries("mqtt")[0]
+    flow = hass.config_entries.flow
+    step = await flow.async_init("mqtt", context={"source": "reconfigure", "entry_id": entry.entry_id})
+    assert step["step_id"] == "broker"
+    field = next(k for k in step["data_schema"].schema if k.schema == "username")
+    assert field.description["suggested_value"] == "synthetic-client"
+    flow.async_abort(step["flow_id"])
+    assert entry.data["username"] == "synthetic-client"
+    guide = " ".join(Path("docs/home-assistant.md").read_text().split())
+    before = guide.split("### Optional access list")[0]
+    assert before.index("Reconfigure") < before.index("Username")
+    assert "without saving" in before

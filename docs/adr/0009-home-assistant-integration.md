@@ -26,8 +26,10 @@ identify an entry. The flow refuses with a clear reason when:
 - `discovery` is true: turn off **Show this PC in Home Assistant** in Display2MQTT. A PC uses one way or the other
 
 **Initial layouts.** When a person adds a PC, save all layouts approved at confirmation as the initial
-selection, each with its own profile name. They appear immediately. An empty list also completes setup.
-The last step then explains how to allow a layout in Display2MQTT and show it in Home Assistant.
+selection. They appear immediately under their profile names. Names that would read as `unknown` or
+`unavailable` get distinct labels such as `unknown (layout)`. The profile name still identifies the button
+and the command. An empty list also completes setup. The last step then explains how to allow a layout
+in Display2MQTT and show it in Home Assistant.
 
 **Configure.** Choose which approved layouts to show and an optional friendly name for each. The choice can
 only narrow what the PC allows. A layout the PC no longer approves becomes unavailable and keeps its settings.

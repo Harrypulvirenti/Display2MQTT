@@ -16,6 +16,7 @@ from . import messages
 from .client import DOMAIN, PC
 
 SETUP_TIMEOUT = 10
+RESERVED = {"unknown", "unavailable"}
 
 
 def valid_base(base):
@@ -111,7 +112,7 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
             title=self.base.rsplit("/", 1)[1], data={"base": self.base},
-            options={"layouts": {name: name for name in profiles}},
+            options={"layouts": initial_labels(profiles)},
             description=None if profiles else "no_layouts",
         )
 
@@ -125,30 +126,50 @@ def normalized(label):
     return " ".join(unicodedata.normalize("NFKC", label).casefold().split())
 
 
+def initial_labels(profiles, existing=None):
+    """Keep actual profile names free before assigning disambiguating labels."""
+    existing = existing or {}
+    used = {normalized(name) for name in (*profiles, *existing.values())}
+    labels = {}
+    for profile in profiles:
+        label = existing.get(profile, profile)
+        if normalized(label) in RESERVED:
+            label = f"{profile} (layout)"
+            number = 2
+            while normalized(label) in used:
+                label = f"{profile} (layout {number})"
+                number += 1
+            used.add(normalized(label))
+        labels[profile] = label
+    return labels
+
+
 class LayoutOptions(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         pc = getattr(self.config_entry, "runtime_data", None)
         if not pc or not pc.diagnostic:
             return self.async_abort(reason="offline")
         approved = pc.diagnostic["profiles"]
-        self.old = pc.layouts
         if user_input is None:
             return self.async_show_form(step_id="init", data_schema=probatio.Schema({
-                probatio.Required("profiles", default=[p for p in approved if p in self.old]):
+                probatio.Required("profiles", default=[p for p in approved if p in pc.layouts]):
                     SelectSelector({"options": approved, "multiple": True})}))
-        self.layouts = {p: n for p, n in self.old.items() if p not in approved}
+        self.layouts = {p: n for p, n in pc.layouts.items() if p not in approved}
         self.remaining = [p for p in approved if p in user_input["profiles"]]
+        self.defaults = initial_labels(self.remaining, pc.layouts)
         return await self.async_step_name()
 
     async def async_step_name(self, user_input=None):
         errors = {}
         if user_input is not None:
             profile = self.remaining[0]
-            label = user_input.get("name", "").strip() or profile
-            if label != profile and (not label.isprintable() or len(label) > 128
-                                     or normalized(label) in {"unknown", "unavailable", ""}):
+            fallback = self.defaults[profile] if normalized(profile) in RESERVED else profile
+            label = user_input.get("name", "").strip() or fallback
+            folded = normalized(label)
+            if (not folded or folded in RESERVED
+                    or (label != profile and (not label.isprintable() or len(label) > 128))):
                 errors["name"] = "invalid"
-            elif any(normalized(label) == normalized(n) for n in self.layouts.values()):
+            elif any(folded == normalized(n) for n in self.layouts.values()):
                 errors["name"] = "duplicate"
             else:
                 self.layouts[self.remaining.pop(0)] = label
@@ -157,4 +178,4 @@ class LayoutOptions(OptionsFlowWithReload):
         profile = self.remaining[0]
         return self.async_show_form(
             step_id="name", errors=errors, description_placeholders={"profile": profile},
-            data_schema=probatio.Schema({probatio.Optional("name", default=self.old.get(profile, profile)): str}))
+            data_schema=probatio.Schema({probatio.Optional("name", default=self.defaults[profile]): str}))

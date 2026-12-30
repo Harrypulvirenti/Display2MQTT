@@ -99,7 +99,9 @@ separate sign-in for this PC ready. Ask whoever manages the broker if unsure.
 1. If you skipped this step earlier, open **Displays** → **Connect Home Assistant**.
    For an existing connection, follow [Change a connection](tray.md#change-a-connection).
 2. Enter the **Broker address** your PC can reach and the **Port**.
-   Keep **Encrypt connection** on. The broker must support encryption.
+   **Encrypt connection** starts on. For a broker without a certificate,
+   read [the connection choices](home-assistant.md#choose-how-the-pc-connects)
+   before entering your password.
 3. Check **Device name**. Give each PC a different name, such as `desk-pc`.
    Enter **User name**, choose **Add password**, then type your password.
 4. Choose **Test connection**. This checks sign-in and listening for commands.
