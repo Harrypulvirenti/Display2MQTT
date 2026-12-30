@@ -234,3 +234,20 @@ pub const SINGLE_LINE: &str = "Paste a password without line breaks.";
 pub const ALL_DISPLAYS: &str = "All displays";
 
 pub const ACTIVE_DISPLAYS: &str = "Active displays";
+
+// Compare exactly. Even a familiar prefix can be followed by private input.
+pub fn panic_message(payload: Option<&str>) -> &'static str {
+    const KNOWN: &[&str] = &[
+        "Callback Handler set while called",
+        "already borrowed: BorrowMutError",
+        "already mutably borrowed: BorrowError",
+        "RefCell already borrowed",
+        "RefCell already mutably borrowed",
+        "called `Option::unwrap()` on a `None` value",
+    ];
+    KNOWN
+        .iter()
+        .copied()
+        .find(|&s| Some(s) == payload)
+        .unwrap_or("message withheld")
+}

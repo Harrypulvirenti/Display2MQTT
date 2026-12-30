@@ -18,6 +18,19 @@ def workflow(name):
 
 
 class Workflows(unittest.TestCase):
+    def test_window_uses_release_in_disposable_job(self):
+        jobs = workflow("ci")["jobs"]
+        job = jobs["window"]
+        self.assertEqual(job["needs"], "windows")
+        self.assertIs(job["strategy"]["fail-fast"], False)
+        self.assertCountEqual(job["strategy"]["matrix"]["scenario"], ["B", "C", "D", "E", "F", "G"])
+        self.assertIn("${{ needs.windows.outputs.portable }}", str(job))
+        self.assertIn("test_ui_windows.py", str(job))
+        self.assertNotIn("upload-artifact", str(job))
+        for producer in ("windows", "installer"):
+            self.assertNotIn("test_ui_windows", str(jobs[producer]))
+            self.assertNotIn("ui_sibling", str(jobs[producer]))
+
     def test_change_checks(self):
         ci = workflow("ci")
         self.assertEqual(set(ci["on"]), {"push", "pull_request", "workflow_call"})

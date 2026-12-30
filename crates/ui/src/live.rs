@@ -219,20 +219,22 @@ impl App {
             self.awaiting_settings.set(false);
             self.stage.set(Stage::Off);
         }
-        self.desktop.show(page == "about", compact)?;
+        // A page change can be inside perform. Never replace a running callback.
+        self.desktop.show(page == "about", compact, |w| {
+            self.wire(w)?;
+            let weak = Rc::downgrade(self);
+            w.window().on_close_requested(move || {
+                if let Some(app) = weak.upgrade() {
+                    app.cancelled.store(true, Ordering::Release);
+                    app.forget_window();
+                    app.answer(false);
+                }
+                slint::CloseRequestResponse::HideWindow
+            });
+            Ok(())
+        })?;
         let w = self.window().ok_or("Window unavailable")?;
-        self.wire(&w)?;
         w.set_property("page", view::text(page))?;
-        let weak = Rc::downgrade(self);
-        w.window().on_close_requested(move || {
-            if let Some(app) = weak.upgrade() {
-                app.cancelled.store(true, Ordering::Release);
-                app.forget_window();
-                app.answer(false);
-            }
-            slint::CloseRequestResponse::HideWindow
-        });
-
         w.set_property("logging", (page == "log").into())?;
         if page == "log" {
             let lines = self
@@ -871,6 +873,9 @@ fn create(
 pub fn run(quiet: bool) -> Result<()> {
     use crate::instance::{self, Start};
     let dir = display2mqtt_windows::state_dir(true);
+    if let Ok(folder) = &dir {
+        crate::panic_log::install(folder);
+    }
     let folder = dir.as_ref().ok().cloned();
     let owner = match instance::launch(dir, quiet, maintenance_active) {
         Ok(Start::Exit) => return Ok(()),

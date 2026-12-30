@@ -163,6 +163,21 @@ feature or hardware opt-in is needed for the release build.
 
 ## Window and tray
 
+The Windows window job runs six cases in parallel on disposable desktops with
+the packaged release and no broker. B clicks **Connect Home Assistant** and C
+invokes its accessibility action. D clicks every sidebar page, visits **Manage
+profiles** and goes through **Set up again**. E starts without settings and
+saves its first profiles. F keeps one layout and undoes another before clicking
+the shortcut. G repeats the shortcut immediately and after a refresh interval.
+Each must reach the broker page and return to Displays. A missing input desktop
+or inaccessible control fails the job. Inspect the last action, process exit and
+any panic or Application Error code before attributing a failure to the application.
+
+E and F compile `scripts/ui_sibling.rs` in a temporary directory after downloading
+the ZIP. It supplies synthetic displays and confirmation responses. Only settings
+reads and writes go through to the packaged CLI in the disposable account folders.
+All cases run the packaged UI. None requests a real display change or broker login.
+
 Run `./scripts/check.sh --ui` after changing `crates/ui`. Ordinary `./scripts/check.sh`
 checks formatting and the Python build tests but skips compiling the UI. The UI
 mode lints and tests the picture build, renders the previews and lints the

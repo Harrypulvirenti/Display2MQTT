@@ -3,6 +3,9 @@
 
 mod text;
 
+#[cfg(any(test, all(windows, not(feature = "pictures"))))]
+mod panic_log;
+
 #[cfg(feature = "pictures")]
 mod pictures;
 

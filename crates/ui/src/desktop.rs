@@ -16,10 +16,15 @@ struct Desktop {
 impl Desktop {
     #[cfg(test)]
     fn open(&self, about: bool) -> Result<()> {
-        self.show(about, false)
+        self.show(about, false, |_| Ok(()))
     }
     #[cfg(any(test, windows))]
-    fn show(&self, about: bool, compact: bool) -> Result<()> {
+    fn show(
+        &self,
+        about: bool,
+        compact: bool,
+        on_create: impl FnOnce(&ComponentInstance) -> Result<()>,
+    ) -> Result<()> {
         let existing = self.window.borrow().as_ref().and_then(slint::Weak::upgrade);
         let window = match existing {
             Some(window) => {
@@ -29,6 +34,7 @@ impl Desktop {
             }
             None => {
                 let window = self.definition.create()?;
+                on_create(&window)?;
                 self.window.replace(Some(window.as_weak()));
                 window
             }

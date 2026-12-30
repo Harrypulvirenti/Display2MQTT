@@ -400,11 +400,11 @@ exec ./sim"#);
     );
     edit("test", "");
     // Looking at the log during a probe must not swap the form with the profiles editor.
-    h.app.open("log").unwrap();
-    h.app.open("manage").unwrap();
+    h.click("log", "");
+    h.click("manage", "");
     h.until(6, || !h.app.is_busy());
     assert_eq!(w.get_property("edit-mode").unwrap(), view::text("manage"));
-    h.app.open("home").unwrap();
+    h.click("home", "");
     assert_eq!(w.get_property("tested").unwrap(), Value::Bool(true));
     assert_eq!(h.count("writes"), 0);
     edit("save", "");
@@ -435,8 +435,8 @@ fn close_discards_late_probe_even_after_reopening() {
         .state
         .replace(crate::status::read(h.app.sibling(), None, None, true));
     h.app.open("home").unwrap();
-    h.app.perform("host", "").unwrap();
-    h.app.perform("test", "").unwrap();
+    h.click("host", "");
+    h.click("test", "");
     h.until(6, || !h.app.is_busy());
     assert_eq!(
         h.app.window().unwrap().get_property("probe-error").unwrap(),
@@ -450,7 +450,7 @@ fn close_discards_late_probe_even_after_reopening() {
         ("key", "fixture"),
         ("test", ""),
     ] {
-        h.app.perform(id, v).unwrap();
+        h.click(id, v);
     }
     assert!(h.app.is_busy());
     w.window()
@@ -523,7 +523,7 @@ fn reopened_home_explains_missing_password_from_settings() {
         w.get_property("password-state").unwrap(),
         view::text("No password is stored. Enter it again to connect.")
     );
-    h.app.perform("replace", "").unwrap();
+    h.click("replace", "");
     assert_eq!(w.get_property("replacing").unwrap(), Value::Bool(true));
     assert_eq!(
         w.get_property("password-state").unwrap(),
@@ -552,7 +552,7 @@ fn password_paste_shortcuts_read_only_on_request() {
         });
     };
     for (modifier, key) in [(Key::Control, "v".into()), (Key::Shift, Key::Insert.into())] {
-        h.app.perform("replace", "").unwrap();
+        h.click("replace", "");
         h.app
             .clipboard
             .set(Some(zeroize::Zeroizing::new("synthetic".into())));
@@ -580,7 +580,7 @@ fn password_paste_shortcuts_read_only_on_request() {
             w.get_property("edit-message").unwrap(),
             view::text(crate::text::SINGLE_LINE)
         );
-        h.app.perform("keep", "").unwrap();
+        h.click("keep", "");
     }
 }
 
@@ -596,8 +596,15 @@ impl Harness {
         let w = self.app.window().unwrap();
         assert_eq!(w.get_property("stage").unwrap(), view::text(expected));
     }
+    fn click(&self, id: &str, value: &str) {
+        self.app
+            .window()
+            .unwrap()
+            .invoke("perform", &[view::text(id), view::text(value)])
+            .unwrap();
+    }
     fn step(&self, id: &str) {
-        self.app.perform(id, "").unwrap();
+        self.click(id, "");
         self.until(8, || !self.app.is_busy());
     }
 }
@@ -704,6 +711,50 @@ fn save_warning_expires_with_the_window_or_panel() {
 }
 
 #[test]
+fn window_callback_navigates_every_page_and_setup_stage() {
+    let h = Harness::new();
+    open_first_broker(&h);
+    h.step("test");
+    h.step("save");
+    h.stage("access");
+    h.step("leave");
+
+    // The compact panel and full window are separate component instances.
+    h.press("panel");
+    assert_eq!(
+        h.app.window().unwrap().get_property("compact").unwrap(),
+        Value::Bool(true)
+    );
+    h.step("settings");
+    let window = h.app.window().unwrap();
+    assert_eq!(window.get_property("compact").unwrap(), Value::Bool(false));
+    for page in [
+        "home",
+        "startup-page",
+        "log",
+        "about",
+        "settings",
+        "manage",
+        "settings",
+    ] {
+        h.step(page);
+        assert_eq!(window.get_property("page").unwrap(), view::text(page));
+    }
+    h.step("setup");
+    h.stage("displays");
+    for stage in ["profiles", "broker", "access", "startup", "ready"] {
+        h.step("next");
+        h.stage(stage);
+    }
+    for stage in ["startup", "access", "broker", "profiles", "displays"] {
+        h.step("previous");
+        h.stage(stage);
+    }
+    h.step("leave");
+    h.stage("");
+}
+
+#[test]
 fn setup_only_on_missing_then_save_connect_try_rename_and_skip() {
     let h = Harness::new();
     fs::remove_file(h.settings()).unwrap();
@@ -723,12 +774,12 @@ fn setup_only_on_missing_then_save_connect_try_rename_and_skip() {
     h.stage("displays");
     h.step("next");
     assert_eq!(fs::read_to_string(h.settings()).unwrap(), file);
-    h.app.perform("profile", "DisplayPort").unwrap();
+    h.click("profile", "DisplayPort");
     h.until(6, || h.app.prompt.borrow().is_some());
     h.app.answer(false);
     h.until(8, || !h.app.is_busy());
-    h.app.perform("rename", "DisplayPort").unwrap();
-    h.app.perform("name", "Desk").unwrap();
+    h.click("rename", "DisplayPort");
+    h.click("name", "Desk");
     h.step("save");
     h.stage("profiles");
     assert!(h.app.state.borrow().profiles.contains(&"Desk".to_string()));
@@ -935,7 +986,7 @@ exec ./sim"#
         ),
     );
     install_wrapper(&h.app.exe, &wrapper);
-    h.app.perform("next", "").unwrap();
+    h.click("next", "");
     h
 }
 
@@ -992,7 +1043,7 @@ fn setup_access_starts_off_and_startup_requires_broker() {
     h.step("next");
     h.stage("access");
     assert_eq!(before, fs::read_to_string(h.settings()).unwrap());
-    h.app.perform("allow", "dp_only").unwrap();
+    h.click("allow", "dp_only");
     h.step("save");
     assert_eq!(
         h.app.window().unwrap().get_property("edit-state").unwrap(),
