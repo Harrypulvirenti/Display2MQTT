@@ -64,10 +64,13 @@ impl Wire {
         v
     }
     fn online(&mut self) -> Value {
+        self.online_messages().0
+    }
+    fn online_messages(&mut self) -> (Value, Value) {
         let state = self.expect("state");
-        self.expect("diagnostics");
+        let diagnostics = self.expect("diagnostics");
         assert_eq!(self.expect("availability"), "online");
-        state
+        (state, diagnostics)
     }
     fn request(&mut self, action: &str, id: &str) -> Value {
         if action == "plain" {
@@ -308,7 +311,10 @@ fn singleton_kill_and_discovery_removal() {
     let mut c = Case::new();
     c.start();
     let mut w = c.discovery();
-    w.online();
+    let (_, diagnostics) = w.online_messages();
+    assert_eq!(diagnostics["profiles"], json!(["gaming"]));
+    assert_eq!(diagnostics["allow_restore"], true);
+    assert_eq!(diagnostics["discovery"], true);
     let mut second = c.cmd("daemon --config absent.toml").spawn_owned();
     wait(|| second.try_wait().unwrap().is_some());
     let o = second.wait_with_output().unwrap();
@@ -332,7 +338,10 @@ fn singleton_kill_and_discovery_removal() {
         json!({"platform":"select"})
     );
     assert!(w.expect(topic)["components"].get("profile").is_none());
-    w.online();
+    let (_, diagnostics) = w.online_messages();
+    assert_eq!(diagnostics["profiles"], json!([]));
+    assert_eq!(diagnostics["allow_restore"], false);
+    assert_eq!(diagnostics["discovery"], true);
     assert_eq!(
         w.request("restore", "disabled")["error"]["code"],
         "action_not_allowed"
@@ -1339,6 +1348,57 @@ fn test_mqtt_uses_distinct_client_without_will_or_publish() {
     }
     assert!(!c.dir().join("daemon.lock").exists());
     assert!(!c.dir().join("journal.json").exists());
+}
+
+#[test]
+fn mqtt_approval_limit_preserves_settings_and_running_daemon() {
+    let mut c = Case::new();
+    let path = c.root.join("Display2MQTT/config.toml");
+    let mut original = fs::read_to_string(&path).unwrap();
+    // gaming is approved and kvm is private.
+    for i in 1..128 {
+        original.push_str(&format!(
+            "[profiles.p{i}]\nunattended=true\non=[{{display='direct_dp',primary=true,resolution='100x50',refresh='60'}}]\n"
+        ));
+    }
+    fs::write(&path, &original).unwrap();
+    c.start();
+    let mut w = c.discovery();
+    let (_, d) = w.online_messages();
+    assert_eq!(d["profiles"].as_array().unwrap().len(), 128);
+
+    let read = control(&c, "config read", 0);
+    let mut request = json!({"schema_version":1,"revision":read["revision"]});
+    let check = |v: Value| {
+        assert_eq!(v["code"], "invalid_settings");
+        assert_eq!(v["field"], "profiles");
+        assert_eq!(v["reason"], "too_many_approved_profiles");
+        assert!(v["error"].as_str().unwrap().contains("128"));
+    };
+    check(c.password_cmd(
+        "profiles allow-mqtt kvm --enable",
+        request.to_string().as_bytes(),
+        3,
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    request["settings"] = read["settings"].clone();
+    request["settings"]["profiles"]["kvm"]["unattended"] = json!(true);
+    request["confirm_mqtt_change"] = json!(true);
+    check(c.password_cmd("config write", request.to_string().as_bytes(), 3));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+    let invalid = original.replace("unattended = false", "unattended = true");
+    fs::write(&path, &invalid).unwrap();
+    check(control(&c, "config read", 3));
+    check(control(&c, "daemon restart", 3));
+    assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+    assert_eq!(w.request("status", "still-running")["success"], true);
+    c.stop(w);
+    for command in ["config validate", "daemon"] {
+        let v = control(&c, command, 3);
+        assert!(v["error"].as_str().unwrap().contains("128"));
+    }
+    assert!(c.log().contains("unattended = false"));
 }
 
 #[test]
@@ -2650,7 +2710,10 @@ fn discovery_move_disabled_survives_crash() {
         };
         assert_eq!(topics.len(), 2);
         w.suback(id, 2);
-        w.online();
+        let (_, diagnostics) = w.online_messages();
+        assert_eq!(diagnostics["profiles"], json!(["gaming"]));
+        assert_eq!(diagnostics["allow_restore"], true);
+        assert_eq!(diagnostics["discovery"], false);
         if attempt == 0 {
             w.cleanup(CURRENT);
             let mut child = c.child.take().unwrap();

@@ -365,7 +365,7 @@ fn discovery_ids_templates_and_removal() {
 }
 #[test]
 fn observed_state_and_diagnostics() {
-    let c = config();
+    let mut c = config();
     let output = |id, tech, hw: &str| Output {
         key: OutputKey::new(1, id),
         identity: OutputIdentity {
@@ -406,8 +406,14 @@ fn observed_state_and_diagnostics() {
     assert_eq!(different.profile, None);
     assert_eq!(different.displays[0].refresh_hz, Some(59.94));
     assert_eq!(different.displays[0].refresh.as_deref(), Some("60000/1001"));
+    // Keep configuration order across the private kvm profile.
+    c.profiles.insert(
+        ProfileName::new("Desk").unwrap(),
+        c.profiles["gaming"].clone(),
+    );
     assert_eq!(
         json!(Diagnostics::new(
+            &c,
             "0.1.0",
             SessionState::Console,
             Some(223),
@@ -705,4 +711,44 @@ fn status_cannot_evict_any_of_256_executed_transitions() {
 #[test]
 fn status_cannot_evict_executed_history_during_transition() {
     check_full_history(true);
+}
+
+#[test]
+fn diagnostics_packet_limit() {
+    let mut c = config();
+    let m = c.mqtt.as_mut().unwrap();
+    m.discovery.enabled = false;
+    m.device_id = "a".into();
+    m.topic_prefix = "p".repeat(65535 - "/a/availability".len());
+    let topic = Topics::new(m).unwrap().diagnostics;
+    let profile = c.profiles["gaming"].clone();
+    c.profiles.clear();
+    // Encode the index in quotes and backslashes so all 64 bytes need escaping.
+    for i in 0..128 {
+        let mut name = "\\".repeat(57);
+        for bit in 0..7 {
+            name.push(if i & (1 << bit) == 0 { '"' } else { '\\' });
+        }
+        c.profiles
+            .insert(ProfileName::new(&name).unwrap(), profile.clone());
+    }
+    let payload = serde_json::to_vec(&Diagnostics::new(
+        &c,
+        env!("CARGO_PKG_VERSION"),
+        SessionState::Disconnected,
+        Some(u64::MAX),
+        Some((SessionUnavailable, u64::MAX)),
+        u64::MAX,
+    ))
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&payload).unwrap()["profiles"]
+            .as_array()
+            .unwrap()
+            .len(),
+        128
+    );
+    // Longest fixed header, topic length and QoS 1 packet ID.
+    let size = payload.len() + topic.len() + 9;
+    assert!(size < 1024 * 1024, "{size} bytes");
 }

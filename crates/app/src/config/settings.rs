@@ -77,7 +77,22 @@ fn field_error(field: &str, reason: &str) -> Failure {
     e.2 = json!({"field":field,"reason":reason});
     e
 }
+fn approval_limit() -> Failure {
+    let mut e = fail(
+        "invalid_settings",
+        display2mqtt_core::TOO_MANY_APPROVED_PROFILES,
+    );
+    e.2 = json!({"field":"profiles","reason":"too_many_approved_profiles"});
+    e
+}
+#[cfg(any(windows, feature = "sim"))]
+pub(crate) fn approval_limit_report() -> Report {
+    approval_limit().report()
+}
 fn validation_error(message: &str, text: &str, current: Option<&Config>) -> Failure {
+    if message == display2mqtt_core::TOO_MANY_APPROVED_PROFILES {
+        return approval_limit();
+    }
     if let Some((line, _)) = message
         .strip_prefix("line ")
         .and_then(|s| s.split_once(':'))

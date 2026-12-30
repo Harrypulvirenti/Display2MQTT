@@ -1,4 +1,5 @@
 {
   "schema_version": 1, "version": "0.1.0", "session": "console",
+  "profiles": ["gaming", "Desk"], "allow_restore": false, "discovery": true,
   "last_transition_ms": 223, "last_error": null, "last_error_ts": null, "ts": 1767225600223
 }

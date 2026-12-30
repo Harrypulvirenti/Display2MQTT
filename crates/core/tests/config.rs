@@ -194,3 +194,18 @@ fn empty_mqtt_username() {
     );
     assert!(Config::parse(&empty.replace("username =", "# username =")).is_ok());
 }
+
+#[test]
+fn mqtt_approval_limit_counts_only_unattended_profiles_even_without_a_broker() {
+    let mut text = String::from("[displays.a]\ntechnology='hdmi'\n");
+    for i in 0..300 {
+        text.push_str(&format!(
+            "[profiles.p{i}]\nunattended={}\non=[{{display='a',primary=true,resolution='100x50',refresh='60'}}]\n",
+            i < 128
+        ));
+    }
+    assert_eq!(Config::parse(&text).unwrap().profiles.len(), 300);
+    let extra = text.replacen("unattended=false", "unattended=true", 1);
+    let err = Config::parse(&extra).unwrap_err();
+    assert!(err.0.contains("128") && err.0.contains("unattended = false"));
+}

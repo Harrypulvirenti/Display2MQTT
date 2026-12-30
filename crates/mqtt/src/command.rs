@@ -1,11 +1,24 @@
 use crate::{CommandResult, ErrorCode};
-use display2mqtt_core::Config;
+use display2mqtt_core::{Config, Profile};
 use serde::{
     Deserialize, Serialize,
     de::{MapAccess, Visitor},
 };
 use serde_json::value::RawValue;
 use std::{collections::BTreeSet, fmt};
+
+fn approved(profile: &Profile) -> bool {
+    profile.unattended
+}
+
+pub(crate) fn approved_profiles(config: &Config) -> Vec<&str> {
+    config
+        .profiles
+        .iter()
+        .filter(|(_, profile)| approved(profile))
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -136,11 +149,7 @@ impl Envelope {
             return Err(ActionNotAllowed);
         }
         if let Some(name) = &self.profile
-            && !c
-                .profiles
-                .get(name.as_str())
-                .ok_or(UnknownProfile)?
-                .unattended
+            && !approved(c.profiles.get(name.as_str()).ok_or(UnknownProfile)?)
         {
             return Err(ProfileNotAllowed);
         }

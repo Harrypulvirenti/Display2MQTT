@@ -98,17 +98,21 @@ impl State {
     }
 }
 #[derive(Serialize)]
-pub struct Diagnostics {
+pub struct Diagnostics<'a> {
     schema_version: u8,
     version: String,
     session: &'static str,
+    profiles: Vec<&'a str>,
+    allow_restore: bool,
+    discovery: bool,
     last_transition_ms: Option<u64>,
     last_error: Option<ErrorCode>,
     last_error_ts: Option<u64>,
     ts: u64,
 }
-impl Diagnostics {
+impl<'a> Diagnostics<'a> {
     pub fn new(
+        config: &'a Config,
         version: &str,
         session: SessionState,
         last_transition_ms: Option<u64>,
@@ -124,6 +128,9 @@ impl Diagnostics {
                 SessionState::Disconnected => "disconnected",
                 SessionState::Unknown => "unknown",
             },
+            profiles: crate::command::approved_profiles(config),
+            allow_restore: config.mqtt.as_ref().is_some_and(|m| m.allow_restore),
+            discovery: config.mqtt.as_ref().is_some_and(|m| m.discovery.enabled),
             last_transition_ms,
             last_error: error.map(|e| e.0),
             last_error_ts: error.map(|e| e.1),
