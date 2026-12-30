@@ -580,9 +580,9 @@ fn timely_keep_restored_by_peer_exits_six() {
 #[test]
 fn deadline_handoff_allowance() {
     let c = Case::new();
-    // Forwarding starts 10 ms after expiry. Scheduling can consume the
-    // remaining allowance. Core tests the exact boundary, and
-    // keep_queued_while_mutex_is_busy requires a successful handoff.
+    // The stdin reader timestamps keep before expiry and delays the real
+    // pipe write until after expiry. Both guard clocks pause inside the
+    // allowance. Core tests the exact 100 ms boundary.
     let mut p = c.begin(3, "late-forward");
     keep(&mut p);
     wait(|| p.try_wait().unwrap().is_some());
@@ -590,28 +590,28 @@ fn deadline_handoff_allowance() {
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     let state = c.state();
     let profile = c.profile();
+    // Either guard can settle the journal before its peer consumes keep.
+    let receipts: Vec<_> = ["local-receipt", "peer-receipt"]
+        .into_iter()
+        .filter_map(|name| match fs::read_to_string(c.dir().join(name)) {
+            Ok(ms) => Some((name, ms.parse::<u64>().unwrap())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => panic!("{name}: {e}"),
+        })
+        .collect();
     eprintln!(
-        "late-forward: {} ({}) profile={profile} journal={state}",
+        "late-forward: {} ({}) profile={profile} journal={state} receipt_ms_after_expiry={receipts:?}",
         report["outcome"], out.status
     );
-    let code = out.status.code().expect("handoff terminated by signal");
-    assert_eq!(report["exit_code"], code);
-    match code {
-        0 => {
-            assert!(c.dir().join("forwarded").exists());
-            assert_eq!(report["outcome"], "applied");
-            assert_eq!(report["persisted"], true);
-            assert_eq!(state["committed"]["persisted"], true);
-            assert_eq!(profile, "dp_only");
-        }
-        6 => {
-            assert_eq!(report["outcome"], "rolled_back");
-            assert_eq!(state, "rolled_back");
-            assert_eq!(profile, "current");
-            c.extended();
-        }
-        _ => panic!("unexpected handoff result: {out:?}"),
-    }
+    assert!(!receipts.is_empty());
+    assert!(receipts.iter().all(|(_, ms)| (1..100).contains(ms)));
+    assert!(c.dir().join("forwarded").exists());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["outcome"], "applied");
+    assert_eq!(report["persisted"], true);
+    assert_eq!(state["committed"]["persisted"], true);
+    assert_eq!(profile, "dp_only");
 }
 #[test]
 fn doctor_bounds_exit_after_ready() {
