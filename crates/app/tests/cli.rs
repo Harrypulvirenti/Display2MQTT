@@ -206,46 +206,242 @@ mod sim {
         assert!(c.text().contains("# first") && c.text().contains("# last"));
         c.run("config validate", 0);
     }
-    #[test]
-    fn race() {
-        let c = Case::new();
-        let jobs: Vec<_> = (0..4)
+
+    fn contenders(c: &Case, command: &str) -> Vec<common::OwnedChild> {
+        (0..4)
             .map(|_| {
-                c.command("config init")
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
+                c.command(command)
+                    .env("DISPLAY2MQTT_SIM_FAULT", "trace-replacement")
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
                     .spawn_owned()
             })
-            .collect();
-        let mut codes: Vec<_> = jobs
+            .collect()
+    }
+
+    fn race_round(c: &Case, command: &str, round: usize) {
+        let before = fs::read(c.config()).ok();
+        let results: Vec<_> = contenders(c, command)
             .into_iter()
-            .map(|mut p| p.wait().unwrap().code().unwrap())
+            .map(|child| (child.id(), child.wait_with_output().unwrap()))
             .collect();
+        let mut codes: Vec<_> = results.iter().map(|(_, o)| o.status.code()).collect();
         codes.sort();
-        assert_eq!(codes, [0, 3, 3, 3]);
-        c.run("config validate", 0);
-        let mut jobs: Vec<_> = (0..4)
-            .map(|_| {
-                c.command("profiles capture race")
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn_owned()
+        let stage = c.0.join("config.toml.display2mqtt.tmp");
+        let profiles = |path| {
+            fs::read_to_string(path).map(|text| {
+                display2mqtt_core::Config::parse(&text)
+                    .map(|cfg| cfg.profiles.into_keys().collect::<Vec<_>>())
             })
-            .collect();
-        let mut codes: Vec<_> = jobs
-            .iter_mut()
-            .map(|p| p.wait().unwrap().code().unwrap())
-            .collect();
-        codes.sort();
-        assert_eq!(codes, [0, 3, 3, 3]);
-        assert_eq!(
-            c.run("profiles list", 0)["profiles"]
-                .as_array()
-                .unwrap()
-                .len(),
-            4
+        };
+        let saved = profiles(c.config());
+        let capture = command == "profiles capture race";
+        assert!(
+            codes == [Some(0), Some(3), Some(3), Some(3)]
+                && matches!(&saved, Ok(Ok(names)) if names.len() == if capture { 4 } else { 3 }
+                    && names.iter().any(|n| n.as_str() == "race") == capture)
+                && matches!(stage.try_exists(), Ok(false)),
+            "round {round} {command} {codes:?} {results:#?} changed={} saved={saved:?} stage={:?}",
+            before != fs::read(c.config()).ok(),
+            profiles(stage)
         );
     }
+
+    #[test]
+    fn race() {
+        let start = Instant::now();
+        for round in 1.. {
+            let c = Case::new();
+            race_round(&c, "config init", round);
+            c.run("config validate", 0);
+            race_round(&c, "profiles capture race", round);
+            assert_eq!(
+                c.run("profiles list", 0)["profiles"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                4
+            );
+            if !cfg!(windows)
+                || std::env::var_os("GITHUB_ACTIONS").is_none()
+                || start.elapsed() >= Duration::from_secs(30)
+            {
+                eprintln!("{round} race rounds in {:?}", start.elapsed());
+                break;
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refused_capture_allows_next_save() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let c = Case::new();
+        c.init();
+        let original = c.text();
+        let reader = fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(c.config())
+            .unwrap();
+        let start = Instant::now();
+        let refused = c.run("profiles capture held", 3);
+        let elapsed = start.elapsed();
+        drop(reader);
+        assert!(
+            elapsed >= Duration::from_millis(1800) && elapsed < Duration::from_secs(5),
+            "{elapsed:?}"
+        );
+        assert_eq!(
+            refused["error"],
+            "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again."
+        );
+        assert_eq!(c.text(), original);
+        assert!(
+            !c.0.join("config.toml.display2mqtt.tmp")
+                .try_exists()
+                .unwrap()
+        );
+        c.run("profiles capture later", 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn read_only_config_refuses_before_staging() {
+        let c = Case::new();
+        c.init();
+        let original = c.text();
+        let permissions = fs::metadata(c.config()).unwrap().permissions();
+        let mut locked = permissions.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(c.config(), locked).unwrap();
+        let result = c.command("profiles capture held --force").output().unwrap();
+        fs::set_permissions(c.config(), permissions).unwrap();
+        assert_eq!(result.status.code(), Some(3), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("read-only"));
+        assert_eq!(c.text(), original);
+        for suffix in ["bak", "display2mqtt.tmp"] {
+            assert!(
+                !c.0.join(format!("config.toml.{suffix}"))
+                    .try_exists()
+                    .unwrap()
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn edit_during_refusal_preserves_both_files() {
+        use std::io::{BufRead, BufReader};
+        let c = Case::new();
+        c.init();
+        let edited = format!("# independent edit\n{}", c.text());
+        let mut writer = fs::File::options().write(true).open(c.config()).unwrap();
+        let mut child = c
+            .command("profiles capture held")
+            .env("DISPLAY2MQTT_SIM_FAULT", "trace-replacement")
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn_owned();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap());
+        let mut first = String::new();
+        stderr.read_line(&mut first).unwrap();
+        assert!(first.starts_with("replace_config refused"), "{first}");
+        writer.write_all(edited.as_bytes()).unwrap();
+        drop(writer);
+        let messages = stderr
+            .lines()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+        assert_eq!(child.wait().unwrap().code(), Some(3), "{messages}");
+        let stage = c.0.join("config.toml.display2mqtt.tmp");
+        assert!(
+            messages.contains("Could not confirm whether the settings were saved")
+                && messages.contains(&*stage.to_string_lossy()),
+            "{messages}"
+        );
+        assert_eq!(c.text(), edited);
+        let candidate = fs::read_to_string(stage).unwrap();
+        assert!(
+            display2mqtt_core::Config::parse(&candidate)
+                .unwrap()
+                .profiles
+                .contains_key("held")
+        );
+    }
+
+    #[cfg(windows)]
+    fn capture_with_temporary_reader(reader: impl FnOnce(PathBuf) -> fs::File) {
+        use std::io::{BufRead, BufReader};
+        let c = Case::new();
+        c.init();
+        let held = std::sync::Mutex::new(Some(reader(c.config())));
+        let original = c.text();
+        let results = std::thread::scope(|scope| {
+            // Any child can win the stage. Release the reader on the first
+            // actual replacement refusal, without guessing how long startup takes.
+            let jobs: Vec<_> = contenders(&c, "profiles capture race")
+                .into_iter()
+                .map(|mut child| {
+                    let held = &held;
+                    scope.spawn(move || {
+                        let pid = child.id();
+                        let mut messages = Vec::new();
+                        for line in BufReader::new(child.stderr.take().unwrap()).lines() {
+                            let line = line.unwrap();
+                            if line.starts_with("replace_config refused") {
+                                held.lock().unwrap().take();
+                            }
+                            messages.push(line);
+                        }
+                        (pid, child.wait_with_output().unwrap(), messages)
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|job| job.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        drop(held);
+        let mut codes: Vec<_> = results.iter().map(|(_, o, _)| o.status.code()).collect();
+        codes.sort();
+        let changed = c.text() != original;
+        let staged =
+            c.0.join("config.toml.display2mqtt.tmp")
+                .try_exists()
+                .unwrap();
+        let next = c.command("profiles capture later").output().unwrap();
+        assert!(
+            codes == [Some(0), Some(3), Some(3), Some(3)]
+                && changed
+                && !staged
+                && next.status.success(),
+            "{codes:?} {results:#?} changed={changed} staged={staged} next save={next:?}"
+        );
+        let cfg = display2mqtt_core::Config::parse(&c.text()).unwrap();
+        assert!(cfg.profiles.contains_key("race") && cfg.profiles.contains_key("later"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn capture_during_ordinary_read() {
+        capture_with_temporary_reader(|path| fs::File::open(path).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn capture_during_restricted_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        capture_with_temporary_reader(|path| {
+            fs::File::options()
+                .read(true)
+                .share_mode(1)
+                .open(path)
+                .unwrap()
+        });
+    }
+
     #[test]
     fn diagnostics() {
         let c = Case::new();
