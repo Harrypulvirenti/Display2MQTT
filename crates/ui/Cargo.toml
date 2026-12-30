@@ -1,0 +1,29 @@
+[package]
+name = "display2mqtt-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+pictures = ["dep:png", "dep:display2mqtt-core"]
+
+[dependencies]
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+serde_json = "1"
+slint-interpreter = { version = "=1.19.1", default-features = false, features = ["compat-1-18"] }
+slint = { version = "=1.19.1", default-features = false, features = ["compat-1-18", "std", "renderer-software"] }
+png = { version = "0.18", optional = true }
+display2mqtt-core = { workspace = true, features = ["sim"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "unstable-winit-030", "system-tray", "accessibility"] }
+
+# Use the same clipboard reader as Slint without placing passwords in a text widget.
+arboard = { version = "3.7", default-features = false }
+display2mqtt-windows = { path = "../windows" }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"

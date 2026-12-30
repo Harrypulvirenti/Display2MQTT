@@ -1,0 +1,59 @@
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> initial;
+    in property <bool> enabled;
+    in property <bool> dark;
+    callback edited(string);
+    callback focused();
+    height: 35px; border-radius: 6px;
+    property <color> ink: Theme.foreground(dark ? #e9f4f3 : #0c2a30);
+    background: Theme.surface(dark ? #143840 : #ffffff);
+    border-color: input.has-focus ? ink : Theme.foreground(dark ? #315861 : #b3cbcb);
+    border-width: input.has-focus ? 2px : 1px;
+    changed initial => { if input.text != initial { input.text = initial; } }
+    Rectangle {
+        x: 10px; width: root.width - 20px; clip: true;
+        input := TextInput {
+            property <length> shift;
+            x: min(0px, max(parent.width - self.width, shift));
+            width: max(parent.width, self.preferred-width + 3px);
+            height: parent.height; vertical-alignment: center;
+            color: root.ink; single-line: true; text: root.initial; enabled: root.enabled;
+            accessible-role: text-input; accessible-label: root.label;
+            selection-background-color: Theme.selected(#b9480f);
+            selection-foreground-color: Theme.on-selected(#ffffff);
+            changed has-focus => { if self.has-focus { root.focused(); } }
+            edited => { root.edited(self.text); }
+            cursor-position-changed(pos) => {
+                if pos.x + shift < 0px { shift = -pos.x; }
+                else if pos.x + shift > parent.width - 3px { shift = parent.width - 3px - pos.x; }
+            }
+        }
+    }
+}
+
+component Toggle inherits FocusScope {
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> dark;
+    callback toggle();
+    callback focused();
+    accessible-role: checkbox; accessible-label: label; accessible-checked: checked; accessible-enabled: self.enabled;
+    accessible-action-default => { if self.enabled { toggle(); } }
+    changed has-focus => { if self.has-focus { self.focused(); } }
+    key-pressed(e) => {
+        if e.text==" " || e.text=="\n" { toggle(); return accept; }
+        return reject;
+    }
+    width: 48px; height: 32px;
+    property <color> ink: Theme.foreground(dark ? #e9f4f3 : #466569);
+    Rectangle { border-width: root.has-focus ? 2px : 0px; border-color: root.ink; border-radius: 6px; }
+    Rectangle {
+        width: 40px; height: 21px; border-radius: 11px;
+        border-width: 1.5px; border-color: root.checked ? Theme.selected(root.dark ? #ffb27d : #b9480f) : root.ink;
+        background: root.checked ? self.border-color : transparent;
+        Rectangle { width: 14px; height: 14px; x: root.checked ? 22px : 4px; border-radius: 7px;
+            background: root.checked ? Theme.on-selected(root.dark ? #351704 : #ffffff) : root.ink; }
+    }
+    TouchArea { enabled: root.enabled; clicked => { root.focus(); root.toggle(); } }
+}

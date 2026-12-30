@@ -1,0 +1,57 @@
+# Tray controls
+
+[First setup and switching](guide.md) · [Dark screen recovery](recovery.md)
+
+Click the icon beside the clock for the small panel.
+Right-click for the menu. Choose **Settings** to open the full window.
+
+## Read the icon
+
+- A check means the PC is connected to its MQTT broker. Check the device
+  in Home Assistant separately.
+- A dash means disconnected.
+- A warning triangle means something needs attention. Open **Settings**
+  and check **Log**. It shows up to 40 recent entries from the last 16 KiB
+  of the log, newest first. Some unfamiliar entries may be left out.
+
+## Pause and resume
+
+**Pause Home Assistant control** stops the background program after
+current work finishes. Choose **Resume Home Assistant control** to start it again.
+
+With **Start at sign-in** selected, control can start again next time
+you sign in. Clearing that box leaves the running program alone.
+If startup fails, check Windows Settings → Apps → Startup.
+
+**Quit tray** closes the window and icon. A running background program
+continues. A switch already in progress can finish after the tray closes.
+
+## Change a connection
+
+Open **Home Assistant**. Scroll down to see the profiles, discovery and
+the optional last working layout control. Review access before saving.
+
+- Choose **Add password** or **Replace**. Use one line, up to 2,560 UTF-8 bytes.
+  Paste with Ctrl+V or Shift+Insert. The saved password stays hidden.
+  **Remove** also clears the user name.
+- Change the address, port, user name and device name before entering
+  the password. Editing those details discards a password you just typed.
+  Changing encryption also requires you to enter a stored password again.
+- Saving new connection details can clear the old password before the
+  save finishes. Changing the device name clears passwords under both
+  names. Adding the first broker clears any password under the chosen name.
+- Choose **Test connection**, then **Save changes**. **Discard** cancels
+  unsaved edits. If prompted, **Try again** retries the unfinished step.
+  Earlier saves still count. **Reload** reads changes made elsewhere.
+
+After a failed test, **Save anyway** saves the details for later. **Try without encryption**
+retries immediately. Anyone watching the network could read your password and commands.
+
+The first broker starts control. Later edits can restart it if running.
+If the program asks for **Restart**, use it to load the new settings.
+
+## Use the keyboard
+
+Use Tab and Shift+Tab to move, Enter or Space to choose a button,
+and Space to change the sign-in checkbox. Focus the display map,
+settings path or log and use the arrow keys or Page Up and Page Down to scroll.

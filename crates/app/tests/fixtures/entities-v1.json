@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "topic": "homeassistant/device/display2mqtt_gaming-pc/config",
+  "components": {"obsolete": "sensor"}
+}

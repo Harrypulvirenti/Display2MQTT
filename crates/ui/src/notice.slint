@@ -1,0 +1,19 @@
+import { Palette } from "std-widgets.slint";
+
+export component Notice inherits Window {
+    title: "Display2MQTT";
+    width: 430px; height: 110px;
+    in property <string> message;
+    in property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    background: Theme.surface(dark ? #0d272d : #f5f9f8);
+    Path {
+        x: 20px; y: 24px; width: 19px; height: 18px;
+        commands: "M9 0 L18 16 H0 Z M9 6 V10 M9 13 V13.1";
+        stroke: Theme.foreground(root.dark ? #ff9da7 : #a02140);
+        stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+    }
+    Text {
+        x: 48px; y: 23px; width: 360px; wrap: word-wrap;
+        font-size: 15px; color: Theme.foreground(root.dark ? #e9f4f3 : #0c2a30); text: root.message;
+    }
+}

@@ -1,0 +1,51 @@
+# Display2MQTT configuration. Copy to %APPDATA%\Display2MQTT\config.toml, or run
+# `display2mqtt config init` to start from the displays that are connected now.
+# Every key is described in docs/architecture.md. Unknown keys are errors.
+
+[displays.direct_dp]
+technology = "displayport"
+hardware_id = "ABC1234"          # shown by `display2mqtt displays list`
+
+[displays.kvm_hdmi]
+technology = "hdmi"
+hardware_id = "ABC1235"
+
+# The PC's own cable to the monitor, at full speed.
+[profiles.gaming]
+unattended = true                # may be applied over MQTT
+off = ["kvm_hdmi"]
+other_displays = "refuse"        # an active display named nowhere stops the change
+
+[[profiles.gaming.on]]
+display = "direct_dp"
+primary = true
+resolution = "3440x1440"
+refresh = "144"
+
+# The cable through the KVM, so that the monitor can leave the direct input.
+[profiles.kvm]
+unattended = true
+off = ["direct_dp"]
+other_displays = "refuse"
+
+[[profiles.kvm.on]]
+display = "kvm_hdmi"
+primary = true
+resolution = "3440x1440"
+refresh = "85"
+
+# Optional. Leave this section out to use the command line only.
+[mqtt]
+host = "broker.example"
+port = 8883
+tls = true
+username = "gaming-pc"           # the password goes in Windows Credential Manager, never here
+device_id = "gaming-pc"
+topic_prefix = "display2mqtt"
+allow_restore = false
+max_command_age_s = 30
+
+[mqtt.discovery]
+enabled = true
+prefix = "homeassistant"
+birth_topic = "homeassistant/status"

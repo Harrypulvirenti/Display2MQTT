@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "device_id": "gaming-pc",
+  "profile": "gaming",
+  "transitioning": false,
+  "active_display_count": 1,
+  "primary_display": "direct_dp",
+  "displays": [
+    {
+      "id": "direct_dp", "technology": "displayport", "available": true, "active": true, "primary": true,
+      "width": 3440, "height": 1440, "refresh_hz": 144.0, "refresh": "144/1", "hdr_enabled": false
+    },
+    {
+      "id": "kvm_hdmi", "technology": "hdmi", "available": true, "active": false, "primary": false,
+      "width": null, "height": null, "refresh_hz": null, "refresh": null, "hdr_enabled": null
+    }
+  ],
+  "unknown_active_displays": 0,
+  "last_request_id": "a1b2",
+  "ts": 1767225600000
+}

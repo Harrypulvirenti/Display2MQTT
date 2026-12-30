@@ -1,0 +1,18 @@
+[package]
+name = "display2mqtt-mqtt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+display2mqtt-core.workspace = true
+serde = { version = "1", default-features = false, features = ["std", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["std", "raw_value"] }
+rumqttc = { version = "=0.25.1", default-features = false, features = ["use-native-tls"] }
+fastrand = "2"
+log = "0.4"
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+
+[target.'cfg(not(windows))'.dev-dependencies]
+rcgen = { version = "0.13", default-features = false, features = ["ring", "crypto", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

@@ -1,0 +1,31 @@
+# Keep unpublished material out of new top-level directories by default.
+/*/
+!/.github/
+!/.githooks/
+!/config/
+!/crates/
+!/docs/
+!/packaging/
+!/scripts/
+!/tests/
+*.local.md
+
+# Rust
+target/
+dist/
+
+# Repository-local tools and Windows SDK cache (scripts/build-windows.sh)
+.tools/
+.xwin-cache/
+
+# Local configuration and secrets
+/config/*.local.toml
+.env
+.env.*
+*.pem
+*.key
+*.p12
+
+# macOS, Python
+.DS_Store
+__pycache__/

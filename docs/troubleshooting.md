@@ -1,0 +1,37 @@
+# Troubleshooting
+
+[Screen dark? Start here.](recovery.md) Otherwise, find the message in the window or **Log**.
+
+## Displays and settings
+
+| What you see | Likely reason | What to do |
+| --- | --- | --- |
+| The connected displays changed. Check the cables and refresh the layout. | A saved connection is missing or unclear. | Check cables and the KVM. Choose **Refresh** on **Displays**. |
+| Windows refused the layout. Choose another profile. | Windows rejected that combination. | Try another profile. Check the resolution and refresh rate in Windows. |
+| Another change is in progress. Wait for it to finish and try again. | A switch or test may still be running. | Answer the open question or wait for the test to end. |
+| Recovery was incomplete. Check your cables and try Turn all displays on. | The previous layout could not be restored fully. | Follow [recovery](recovery.md). |
+| Use the Windows desktop on this PC and try again. | You may be using Remote Desktop. | Sign in at the PC and try there. |
+| Settings changed elsewhere. Reload and review your changes. | Another save changed the settings. | Choose **Reload** and review your edits again. |
+
+## Home Assistant
+
+| What you see | Likely reason | What to do |
+| --- | --- | --- |
+| Cannot reach the broker. Check the address and port. | The PC cannot reach that address. | Check that the broker is running and the address works from this PC. |
+| The broker refused sign-in. Check the user name and stored password. | The broker rejected the account details. | Check the spelling and [replace the password](tray.md#change-a-connection). |
+| The encrypted connection failed. Check the broker certificate. | The name, port or certificate may be wrong. | Check the encrypted port and the name on the certificate with the broker administrator. |
+| The broker won’t allow commands. Check your permissions. | The PC cannot listen for commands. | Ask the broker administrator to check [topic permissions](mqtt.md#credentials). |
+| No password is stored. Enter it again to connect. | The account needs a password. | Choose **Add password** on **Home Assistant**. |
+
+## Startup and installation
+
+| What you see | Likely reason | What to do |
+| --- | --- | --- |
+| The startup program moved. Turn start at sign-in off and on again. | Windows remembers a different copy. | Open the copy you want. Clear **Start at sign-in** and select it again. |
+| The program versions differ. Reinstall Display2MQTT. | Files from different versions are mixed. | [Repair the installation](installation.md#update-or-repair) or extract the complete ZIP again. |
+
+## Report a problem
+
+Include the version, what you tried, the exact message and what you saw.
+Remove names, addresses and device details. Keep settings, passwords and logs private.
+[Report security problems privately](../SECURITY.md).

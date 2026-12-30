@@ -1,0 +1,28 @@
+// Mac review of the glyphs and menu wording. Windows paints the real menu.
+export component Sheet inherits Window {
+    width: 430px; height: 470px;
+    in property <bool> dark;
+    in property <image> connected;
+    in property <image> offline;
+    in property <image> attention;
+    in property <string> current;
+    in property <string> quit-label;
+    in property <string> control;
+    in property <bool> registered;
+    background: dark ? #202020 : #f1f1f1;
+    property <color> ink: dark ? #ffffff : #111111;
+    Text { x: 21px; y: 17px; color: root.ink; text: Words.menu-study-windows-supplies-the-native-menu; font-size: 14px; }
+    Rectangle {
+        x: 18px; y: 50px; width: 394px; height: 328px; border-radius: 9px;
+        background: root.dark ? #303030 : #ffffff;
+        for label[i] in [root.current,Words.switch-profile-detail,Words.turn-all-displays-on,root.control,(root.registered ? "✓  " : "") + Words.start-at-sign-in,Words.label-settings,Words.label-log,Words.label-about,root.quit-label]: Text {
+            x: 16px; y: 12px + 35px*i; color: root.ink; text: label; font-size: 14px;
+        }
+    }
+    for item[i] in [root.connected,root.offline,root.attention]: Rectangle {
+        x: 20px + 135px*i; y: 394px; width: 125px; height: 70px;
+        Image { x: 26px; y: 6px; width: 16px; height: 16px; source: item; }
+        Image { x: 60px; y: 0px; width: 32px; height: 32px; source: item; }
+        Text { y: 39px; horizontal-alignment: center; text: [Words.connected-detail,Words.offline,Words.attention][i]; font-size: 13px; color: root.ink; }
+    }
+}

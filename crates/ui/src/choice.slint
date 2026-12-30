@@ -1,0 +1,64 @@
+component Choice inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <bool> dark;
+    callback activate();
+    callback focused();
+    height: 36px;
+    border-radius: 8px;
+    property <color> accent: Theme.selected(dark ? #ffb27d : #b9480f);
+    property <color> edge: Theme.foreground(dark ? #315861 : #b3cbcb);
+    in property <bool> flat;
+    in property <bool> active-page;
+    in property <bool> panel-row;
+    in property <bool> card;
+    in property <bool> subtle;
+    in property <string> detail;
+    in property <string> glyph;
+    property <color> muted: Theme.foreground(dark ? #9dbcbd : #466569);
+    property <color> ink: Theme.foreground(dark ? #e9f4f3 : #0c2a30);
+    property <color> fg: !enabled ? muted : selected && !touch.pressed ? (Theme.on-selected(dark ? #351704 : #ffffff))
+        : subtle || (glyph != "" && !active-page && !card) ? muted : ink;
+    border-color: keys.has-focus ? ink : selected ? accent : edge;
+    border-width: keys.has-focus ? 2px : (Theme.contrast && (touch.has-hover || active-page || touch.pressed)) ? 1px : flat || panel-row ? 0px : 1px;
+    background: touch.pressed ? Theme.surface(dark ? #25494e : #d3e2e2)
+        : selected && enabled ? accent : touch.has-hover ? Theme.surface(dark ? #21484f : #dceae9)
+        : active-page ? Theme.surface(dark ? #143840 : #ffffff) : transparent;
+    accessible-role: button;
+    accessible-label: detail == "" ? label : label + ", " + detail;
+    accessible-enabled: enabled;
+    accessible-action-default => { if enabled { activate(); } }
+    if glyph != "" || (panel-row && selected): Path {
+        x: root.panel-row ? parent.width - 28px : root.card ? 17px : 12px;
+        y: (parent.height - self.height)/2;
+        width: 16px; height: root.selected ? 12px : 15px;
+        commands: root.selected ? "M1 5 L5 9 L13 1" : root.glyph;
+        stroke-width: root.selected ? 2px : 1.5px; stroke: root.fg;
+        stroke-line-cap: round; stroke-line-join: round;
+    }
+    caption := Text {
+        x: root.card ? 48px : root.glyph != "" ? 40px : 11px;
+        width: parent.width - self.x - (root.panel-row ? 34px : 9px);
+        y: root.card ? 4px : 0px; height: root.card ? 36px : parent.height;
+        wrap: root.panel-row || root.card ? char-wrap : no-wrap;
+        horizontal-alignment: root.card || root.panel-row || root.glyph != "" ? left : center;
+        vertical-alignment: center; overflow: root.panel-row || root.card ? clip : elide; font-size: root.subtle ? 13px : 14px;
+        color: root.fg;
+        font-weight: root.selected || root.card || root.active-page || (!root.flat && !root.panel-row) ? 600 : 400;
+        text: root.label;
+    }
+    if card: Text {
+        x: caption.x; width: caption.width; y: 40px; font-size: 13px;
+        color: root.selected ? root.fg : root.muted; text: root.detail; overflow: elide;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        changed has-focus => { if self.has-focus { root.focused(); } }
+        key-pressed(e) => {
+            if e.text == "\n" || e.text == " " { root.activate(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { keys.focus(); root.activate(); } }
+}

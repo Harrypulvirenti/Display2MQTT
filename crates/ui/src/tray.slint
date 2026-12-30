@@ -1,0 +1,42 @@
+export component Tray inherits SystemTrayIcon {
+    in property <string> current;
+    in property <string> connection;
+    in property <string> message;
+    in property <string> quit-label;
+    in property <string> control;
+    in property <[string]> profiles;
+    in property <bool> busy;
+    in property <bool> extending;
+    in property <bool> can-control;
+    in property <bool> can-register;
+    in property <bool> registered;
+    in property <image> symbol;
+    callback perform(string, string);
+    in property <string> problem;
+    callback open-window(bool);
+    callback quit-ui();
+    tooltip: problem == "" ? connection + " · " + current : problem;
+    icon: symbol;
+    clicked => { root.perform("panel",""); }
+    Menu {
+        MenuItem { title: root.current + " · " + root.connection; enabled: false; }
+        if root.problem != "": MenuItem { title: root.problem; enabled: false; }
+        if root.message != "": MenuItem { title: root.message; enabled: false; }
+        Menu {
+            title: Words.switch-profile;
+            for name in root.profiles: MenuItem {
+                title: name; enabled: !root.busy; checked: name == root.current;
+                activated => { root.perform("profile",name); }
+            }
+        }
+        MenuItem { title: Words.turn-all-displays-on; enabled: !root.extending; activated => { root.perform("extend",""); } }
+        MenuSeparator { }
+        MenuItem { title: root.control; enabled: root.can-control && !root.busy; activated => { root.perform("control",""); } }
+        MenuItem { title: Words.start-at-sign-in; checked: root.registered; enabled: root.can-register && !root.busy; activated => { root.perform("startup",""); } }
+        MenuSeparator { }
+        MenuItem { title: Words.label-settings; activated => { root.open-window(false); } }
+        MenuItem { title: Words.label-log; activated => { root.perform("log",""); } }
+        MenuItem { title: Words.label-about; activated => { root.open-window(true); } }
+        MenuItem { title: root.quit-label; activated => { root.quit-ui(); } }
+    }
+}

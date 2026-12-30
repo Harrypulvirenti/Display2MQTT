@@ -1,0 +1,25 @@
+[package]
+default-run = "display2mqtt"
+name = "display2mqtt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+sim = ["display2mqtt-core/sim", "dep:ctrlc"]
+
+[dependencies]
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+display2mqtt-mqtt = { path = "../mqtt" }
+log = { version = "0.4", default-features = false }
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+display2mqtt-core.workspace = true
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+
+[target.'cfg(not(windows))'.dependencies]
+ctrlc = { version = "=3.5.4", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+ctrlc = { version = "=3.5.4", default-features = false, optional = true }
+display2mqtt-windows = { path = "../windows" }

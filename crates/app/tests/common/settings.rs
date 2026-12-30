@@ -1,0 +1,952 @@
+use super::*;
+use serde_json::json;
+const FILE: &str = r#"# desk
+[displays.z]
+technology = 'hdmi'
+[displays.a]
+technology = 'displayport'
+[profiles.Zoo] # keep header
+unattended = true # approval
+[[profiles.Zoo.on]]
+display = 'z'
+primary = true
+resolution = '1920x1080'
+refresh = "60000/1001" # exact
+[profiles.A]
+on = [{display='a', primary=true, resolution='1920x1080', refresh='60'}]
+"#;
+fn fixture(key: &str, mut answer: Value) {
+    let fixtures: Value = serde_json::from_str(include_str!("../fixtures/settings.json")).unwrap();
+    if answer["revision"].is_string() {
+        answer["revision"] = json!("opaque");
+    }
+    assert_eq!(answer, fixtures[key]);
+}
+impl Case {
+    fn pipe(&self, args: &str, bytes: &[u8], code: i32) -> Value {
+        let mut child = self
+            .command(args)
+            .arg("--json")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn_owned();
+        let _ = child.stdin.take().unwrap().write_all(bytes);
+        let out = child.wait_with_output().unwrap();
+        assert!(!format!("{out:?}").contains("synthetic-marker"));
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+    fn edit(&self, args: &str, request: Value, code: i32) -> Value {
+        self.pipe(args, request.to_string().as_bytes(), code)
+    }
+    fn read(&self) -> Value {
+        self.run("config read", 0)
+    }
+}
+#[test]
+fn settings_read() {
+    let c = Case::new();
+    fixture("missing", c.read());
+    fs::write(c.config(), "[displays]\ninvalid = [").unwrap();
+    fixture("invalid", c.run("config read", 3));
+    fs::write(c.config(), FILE).unwrap();
+    fixture("read", c.read());
+}
+#[test]
+fn settings_write() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let r = c.read();
+    let mut req = json!({"schema_version":1,"revision":r["revision"],"settings":r["settings"]});
+    fixture("unchanged", c.edit("config write", req.clone(), 0));
+    assert_eq!(c.text(), FILE);
+    req["settings"]["profiles"]["Zoo"]["on"][0]["refresh"] = json!("75");
+    fixture("protected", c.edit("config write", req.clone(), 3));
+    req["confirm_mqtt_change"] = json!(true);
+    fixture("write", c.edit("config write", req.clone(), 0));
+    assert_eq!(c.text(), FILE.replace("60000/1001", "75"));
+    assert_eq!(
+        fs::read_to_string(c.config().with_extension("toml.bak")).unwrap(),
+        FILE
+    );
+    fixture("conflict", c.edit("config write", req.clone(), 3));
+    fs::write(c.config(), FILE.replace("desk", "work")).unwrap();
+    fixture("conflict", c.edit("config write", req, 3));
+}
+#[cfg(windows)]
+#[test]
+fn three_config_writes_in_private_folder() {
+    let root = Case::new();
+    let dir = root.0.join("private");
+    display2mqtt_windows::create_private_dir(&dir).unwrap();
+    let c = Case(dir);
+    fs::write(c.config(), FILE).unwrap();
+    for (refresh, suffix) in [("75", "bak"), ("90", "bak.1"), ("120", "bak.2")] {
+        let old = c.text();
+        let mut req = write_request(&c);
+        req["confirm_mqtt_change"] = json!(true);
+        req["settings"]["profiles"]["Zoo"]["on"][0]["refresh"] = json!(refresh);
+        let result = c.edit("config write", req, 0);
+        assert_eq!(result["changed"], true);
+        assert_eq!(result["warnings"], json!([]));
+        assert_eq!(result["revision"], c.read()["revision"]);
+        assert_eq!(c.text(), FILE.replace("60000/1001", refresh));
+        assert_eq!(
+            fs::read_to_string(c.0.join(format!("config.toml.{suffix}"))).unwrap(),
+            old
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn refused_config_write_names_both_files() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let mut req = write_request(&c);
+    req["confirm_mqtt_change"] = json!(true);
+    req["settings"]["profiles"]["Zoo"]["on"][0]["refresh"] = json!("75");
+    let reader = fs::File::options()
+        .read(true)
+        .share_mode(1) // FILE_SHARE_READ only
+        .open(c.config())
+        .unwrap();
+    let result = c.edit("config write", req, 3);
+    drop(reader);
+    assert_eq!(result["code"], "config_io");
+    let message = result["error"].as_str().unwrap();
+    let stage = c.config().with_extension("toml.display2mqtt.tmp");
+    assert!(message.contains(&format!("{}.", c.config().display())));
+    assert!(message.contains(&format!("{}.", stage.display())));
+    assert_eq!(c.text(), FILE);
+    assert_eq!(fs::read_to_string(stage).unwrap(), FILE.replace("60000/1001", "75"));
+}
+
+#[test]
+fn settings_profiles() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let mut req = json!({"schema_version":1,"revision":c.read()["revision"]});
+    c.run("profiles allow-mqtt Zoo", 2);
+    c.run("profiles allow-mqtt Zoo --enable --disable", 2);
+    fixture("exists", c.edit("profiles rename Zoo A", req.clone(), 3));
+    fixture("unknown", c.edit("profiles delete missing", req.clone(), 3));
+    for args in ["profiles rename Zoo New.Name", "profiles delete Zoo"] {
+        fixture("protected", c.edit(args, req.clone(), 3));
+    }
+    req["confirm_mqtt_change"] = json!(true);
+    fixture("rename", c.edit("profiles rename Zoo New.Name", req, 0));
+    assert_eq!(c.read()["profile_order"], json!(["New.Name", "A"]));
+    assert!(c.text().contains("# keep header"));
+    let mut req = json!({"schema_version":1,"revision":c.read()["revision"]});
+    fixture(
+        "allow",
+        c.edit("profiles allow-mqtt New.Name --disable", req.clone(), 0),
+    );
+    assert!(c.text().contains("false # approval"));
+    req["revision"] = c.read()["revision"].clone();
+    fixture("delete", c.edit("profiles delete New.Name", req, 0));
+    assert_eq!(c.read()["profile_order"], json!(["A"]));
+}
+#[test]
+fn settings_full_write_guard() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let r = c.read();
+    let mut req = json!({"schema_version":1,"revision":r["revision"],"settings":r["settings"]});
+    req["settings"]["profiles"]["Zoo"]["unattended"] = json!(false);
+    fixture("protected", c.edit("config write", req.clone(), 3));
+    req["settings"].as_object_mut().unwrap().remove("profiles");
+    fixture("protected", c.edit("config write", req.clone(), 3));
+    req["confirm_mqtt_change"] = json!(true);
+    c.edit("config write", req, 0);
+    assert_eq!(c.read()["profile_order"], json!([]));
+}
+#[test]
+fn settings_capture_join() {
+    let c = Case::new();
+    c.init();
+    let displays = c.run("displays list", 0);
+    fixture("displays", displays);
+    let r = c.read();
+    let request = json!({"schema_version":1,"revision":null,"settings":r["settings"],"profile_order":r["profile_order"],"display_order":r["display_order"]});
+    let other = Case(c.0.join("copy"));
+    fs::create_dir(&other.0).unwrap();
+    other.edit("config write", request.clone(), 0);
+    assert_eq!(other.read()["settings"], r["settings"]);
+    assert_eq!(other.read()["profile_order"], r["profile_order"]);
+    fixture("conflict", other.edit("config write", request, 3));
+}
+#[test]
+fn settings_password() {
+    let c = Case::new();
+    fs::write(c.config(), include_str!("../../../../config/example.toml")).unwrap();
+    fixture(
+        "password",
+        c.pipe("config set-password", b"synthetic-marker\r\n", 0),
+    );
+    for bytes in [
+        b"synthetic-marker\0".as_slice(),
+        b"\n",
+        b"\xff",
+        &vec![b'x'; 2561],
+    ] {
+        c.pipe("config set-password", bytes, 3);
+    }
+    c.pipe("config set-password synthetic-marker", b"", 2);
+    assert_eq!(c.read()["password_stored"], true);
+}
+
+#[test]
+fn settings_noop_and_invalid_input() {
+    let c = Case::new();
+    fs::write(c.config(), FILE.trim_end()).unwrap();
+    let r = c.read();
+    let mut req = json!({"schema_version":1,"revision":r["revision"],"settings":r["settings"]});
+    for bytes in [
+        b"{}".as_slice(),
+        b"[]",
+        b"{",
+        b"null",
+        &vec![b'a'; 4 * 1024 * 1024 + 1],
+    ] {
+        fixture("malformed", c.pipe("config write", bytes, 3));
+    }
+    let mut bad = req.clone();
+    bad["settings"]["mqtt"] = json!({"host":"broker.example","device_id":"bad/id"});
+    assert_eq!(
+        c.edit("config write", bad.clone(), 3)["code"],
+        "invalid_settings"
+    );
+    bad["settings"]["mqtt"]["password"] = json!("synthetic-marker");
+    c.edit("config write", bad, 3);
+    fixture("unchanged", c.edit("config write", req.clone(), 0));
+    assert!(!c.config().with_extension("toml.bak").exists());
+    req["settings"]["profiles"]["A"]["on"] = json!([]);
+    c.edit("config write", req, 3);
+    assert_eq!(c.text(), FILE.trim_end());
+}
+
+#[test]
+fn settings_remove_last() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let r = c.read();
+    let mut s = r["settings"].clone();
+    s["profiles"] = json!({});
+    c.edit("config write",json!({"schema_version":1,"revision":r["revision"],"settings":s,"confirm_mqtt_change":true}),0);
+    assert_eq!(c.read()["settings"], s);
+}
+
+#[test]
+fn settings_reorder_timing() {
+    let c = Case::new();
+    c.init();
+    let r = c.read();
+    let mut s = r["settings"].clone();
+    let rows = s["profiles"]["current"]["on"].as_array_mut().unwrap();
+    assert!(rows[0]["timing"]["value"].is_string());
+    rows.reverse();
+    c.edit(
+        "config write",
+        json!({"schema_version":1,"revision":r["revision"],"settings":s}),
+        0,
+    );
+    assert_eq!(c.read()["settings"], s);
+}
+
+#[test]
+fn settings_inline_and_order() {
+    let c = Case::new();
+    let raw = "displays = { dp = {technology='displayport'} }\r\nprofiles = { Desk = { on = [{display='dp',primary=true,resolution='1920x1080',refresh='60'}] } } # keep\r\n";
+    fs::write(c.config(), raw).unwrap();
+    let r = c.read();
+    let mut req = json!({"schema_version":1,"revision":r["revision"],"settings":r["settings"],"profile_order":["Desk","Desk"]});
+    assert_eq!(
+        c.edit("config write", req.clone(), 3)["code"],
+        "invalid_input"
+    );
+    req = json!({"schema_version":1,"revision":r["revision"]});
+    let a = c.edit("profiles allow-mqtt Desk --enable", req.clone(), 0);
+    assert_eq!(a["unattended"], true);
+    assert!(c.text().ends_with("# keep\r\n"));
+    req["revision"] = a["revision"].clone();
+    req["confirm_mqtt_change"] = json!(true);
+    let b = c.edit("profiles rename Desk Work", req.clone(), 0);
+    assert_eq!(c.read()["settings"]["profiles"]["Work"]["unattended"], true);
+    req["revision"] = b["revision"].clone();
+    c.edit("profiles delete Work", req, 0);
+    assert_eq!(c.read()["profile_order"], json!([]));
+}
+
+fn write_request(c: &Case) -> Value {
+    let r = c.read();
+    json!({"schema_version":1,"revision":r["revision"],"settings":r["settings"]})
+}
+
+#[test]
+fn first_broker_activates_existing_approvals() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let mut req = write_request(&c);
+    req["settings"]["mqtt"] = json!({"host":"broker.example","device_id":"test"});
+    fixture("protected", c.edit("config write", req.clone(), 3));
+    assert_eq!(c.text(), FILE);
+    req["confirm_mqtt_change"] = json!(true);
+    c.edit("config write", req, 0);
+    c.edit("config write", write_request(&c), 0);
+}
+
+#[test]
+fn review_mqtt_scope() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let req = write_request(&c);
+    for (ptr, value) in [
+        ("/profiles/A/unattended", json!(true)),
+        ("/profiles/Zoo/on/0/refresh", json!("75")),
+        ("/profiles/Zoo/off", json!(["a"])),
+        ("/displays/z/hardware_id", json!("ABC1234")),
+        (
+            "/mqtt",
+            json!({"host":"broker.example","device_id":"test","allow_restore":true}),
+        ),
+    ] {
+        let mut change = req.clone();
+        let (parent, key) = ptr.rsplit_once('/').unwrap();
+        change["settings"].pointer_mut(parent).unwrap()[key] = value;
+        fixture("protected", c.edit("config write", change, 3));
+    }
+    let mut off_rule = req.clone();
+    off_rule["settings"]["profiles"]["Zoo"]["off"] = json!(["a"]);
+    off_rule["confirm_mqtt_change"] = json!(true);
+    c.edit("config write", off_rule, 0);
+    let mut updated = write_request(&c);
+    updated["settings"]["displays"]["a"]["connector_instance"] = json!(2);
+    fixture("protected", c.edit("config write", updated, 3));
+    let mut both = write_request(&c);
+    both["settings"]["profiles"]["A"]["unattended"] = json!(true);
+    both["confirm_mqtt_change"] = json!(true);
+    c.edit("config write", both, 0);
+    let mut swap = write_request(&c);
+    let profiles = &mut swap["settings"]["profiles"];
+    let zoo = profiles["Zoo"].take();
+    profiles["Zoo"] = profiles["A"].take();
+    profiles["A"] = zoo;
+    fixture("protected", c.edit("config write", swap, 3));
+    let mut same = write_request(&c);
+    same["settings"]["profiles"]["A"]["on"][0]["refresh"] = json!("60/1");
+    same["settings"]["profiles"]["Zoo"]["other_displays"] = json!("refuse");
+    c.edit("config write", same, 0);
+}
+#[test]
+fn review_initial_approval() {
+    let c = Case::new();
+    let mut req = json!({"schema_version":1,"revision":null,"settings":serde_json::from_str::<Value>(include_str!("../fixtures/settings.json")).unwrap()["read"]["settings"]});
+    fixture("protected", c.edit("config write", req.clone(), 3));
+    assert!(!c.config().exists());
+    req["confirm_mqtt_change"] = json!(true);
+    c.edit("config write", req, 0);
+}
+#[test]
+fn review_duplicate_keys() {
+    let c = Case::new();
+    for input in [
+        r#"{"schema_version":1,"schema_version":1,"revision":null,"settings":{"displays":{}}}"#,
+        r#"{"schema_version":1,"revision":null,"settings":{"displays":{"x":{"technology":"hdmi","technolog\u0079":"dvi"}}}}"#,
+        r#"{"schema_version":1,"revision":null,"settings":{"profiles":{"A":{"on":[{"primary":false,"primary":true}]}}}}"#,
+    ] {
+        fixture("malformed", c.pipe("config write", input.as_bytes(), 3));
+    }
+    assert!(!c.config().exists());
+}
+#[test]
+fn review_plain_summary() {
+    let c = Case::new();
+    fs::write(
+        c.config(),
+        format!(
+            "{}\n[mqtt]\nhost='broker.example'\ndevice_id='pc'\nusername='synthetic-marker'\n",
+            FILE.replace(
+                "technology = 'hdmi'",
+                "device_path='fixture-path'\nhardware_id='ABC1234'"
+            )
+        ),
+    )
+    .unwrap();
+    let out = c.command("config read").output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("2 displays") && text.contains("2 profiles"));
+    for marker in [
+        "broker.example",
+        "synthetic-marker",
+        "fixture-path",
+        "ABC1234",
+    ] {
+        assert!(!text.contains(marker));
+    }
+}
+#[test]
+fn review_inline_comments() {
+    let c = Case::new();
+    let raw = r#"[displays.z]
+technology="hdmi"
+[displays.a]
+technology="displayport"
+[profiles.Both]
+on=[
+ # first cable
+ {display="z", primary=true, resolution="1920x1080", refresh="60"}, # z trailing
+ # second cable
+ {display="a", resolution="1920x1080", refresh="60"}, # a trailing
+]
+"#;
+    fs::write(c.config(), raw).unwrap();
+    let mut req = write_request(&c);
+    req["settings"]["profiles"]["Both"]["on"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    c.edit("config write", req, 0);
+    let text = c.text();
+    assert!(
+        text.find("# a trailing").unwrap() < text.find("# z trailing").unwrap(),
+        "{text}"
+    );
+    assert!(text.find("# second cable").unwrap() < text.find("# first cable").unwrap());
+    assert!(text.find("display=\"a\"").unwrap() < text.find("# first cable").unwrap());
+    fs::write(c.config(), raw).unwrap();
+    c.run("profiles capture Both --force", 0);
+    let text = c.text();
+    assert!(
+        text.find("# a trailing").unwrap() < text.find("# z trailing").unwrap(),
+        "{text}"
+    );
+    assert!(text.find("# second cable").unwrap() < text.find("# first cable").unwrap());
+}
+#[test]
+fn review_capture_warning() {
+    let c = Case::new();
+    c.init();
+    c.edit(
+        "profiles allow-mqtt current --enable",
+        json!({"schema_version":1,"revision":c.read()["revision"]}),
+        0,
+    );
+    let result = c.run("profiles capture current --force", 0);
+    assert_eq!(result["previously_allowed"], true);
+    assert!(
+        result["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("MQTT"))
+    );
+    assert_eq!(
+        c.read()["settings"]["profiles"]["current"]["unattended"],
+        false
+    );
+}
+#[test]
+fn review_bom() {
+    let c = Case::new();
+    fs::write(c.config(), format!("\u{feff}{FILE}")).unwrap();
+    let mut req = write_request(&c);
+    req["settings"]["profiles"]["A"]["on"][0]["refresh"] = json!("75");
+    c.edit("config write", req, 0);
+    assert_eq!(
+        c.text(),
+        format!("\u{feff}{}", FILE.replace("'60'", "\"75\""))
+    );
+}
+#[test]
+fn review_backup_rotation() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let bak = |suffix: &str| c.0.join(format!("config.toml.bak{suffix}"));
+    for suffix in [".01", ".txt", ".2.old", ".0"] {
+        fs::write(bak(suffix), "keep").unwrap();
+    }
+    let mut saved = vec![];
+    for i in 0..14 {
+        saved.push(c.text());
+        let mut req = write_request(&c);
+        req["settings"]["profiles"]["A"]["on"][0]["refresh"] = json!(format!("{}", 70 + i));
+        c.edit("config write", req, 0);
+    }
+    assert_eq!(fs::read_to_string(bak("")).unwrap(), FILE);
+    for i in 1..5 {
+        assert!(!bak(&format!(".{i}")).exists());
+    }
+    for (i, s) in saved.iter().enumerate().skip(5) {
+        assert_eq!(fs::read_to_string(bak(&format!(".{i}"))).unwrap(), *s);
+    }
+    for suffix in [".01", ".txt", ".2.old", ".0"] {
+        assert_eq!(fs::read_to_string(bak(suffix)).unwrap(), "keep");
+    }
+}
+#[cfg(unix)]
+#[test]
+fn review_backup_links() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let bak = |i: usize| c.0.join(format!("config.toml.bak.{i}"));
+    fs::write(c.0.join("config.toml.bak"), "first").unwrap();
+    std::os::unix::fs::symlink(c.config(), bak(1)).unwrap();
+    fs::create_dir(bak(2)).unwrap();
+    fs::hard_link(c.config(), bak(3)).unwrap();
+    for i in 4..=13 {
+        fs::write(bak(i), "old").unwrap();
+    }
+    c.edit(
+        "profiles delete A",
+        json!({"schema_version":1,"revision":c.read()["revision"]}),
+        0,
+    );
+    assert!(bak(1).is_symlink() && bak(2).is_dir() && bak(3).is_file());
+    assert!(!bak(4).exists() && !bak(5).exists());
+    assert_eq!(fs::read_to_string(bak(14)).unwrap(), FILE);
+}
+#[test]
+fn review_effective_mqtt() {
+    let c = Case::new();
+    fs::write(c.config(),"[displays]\n[mqtt]\nhost='broker.example'\ndevice_id='pc'\ntls=true\n[mqtt.discovery]\nprefix='ha'\n").unwrap();
+    let r = c.read();
+    assert_eq!(
+        r["effective_mqtt"],
+        json!({"host":"broker.example","device_id":"pc","tls":true,"port":8883,"username":null,"topic_prefix":"display2mqtt","allow_restore":false,"max_command_age_s":30,"discovery":{"enabled":false,"prefix":"ha","birth_topic":"ha/status"}})
+    );
+    assert!(r["settings"]["mqtt"].get("port").is_none());
+}
+#[test]
+fn review_invalid_field() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let mut req = write_request(&c);
+    req["settings"]["profiles"]["A"]["on"][0]["refresh"] = json!("synthetic-marker");
+    let e = c.edit("config write", req, 3);
+    assert_eq!(e["field"], "profiles.A.on[0].refresh");
+    assert_eq!(e["reason"], "invalid_refresh");
+    let mut bad = write_request(&c);
+    bad["settings"]["profiles"]["A"]["on"][0]["position"] = json!([null, 0]);
+    let e = c.edit("config write", bad, 3);
+    assert_eq!(e["field"], "profiles.A.on[0].position[0]");
+    assert_eq!(e["reason"], "invalid_value");
+    fs::write(
+        c.config(),
+        "[displays]\n[mqtt]\nhost='broker.example'\ndevice_id='pc'\nport=0",
+    )
+    .unwrap();
+    let e = c.run("config read", 3);
+    assert_eq!(e["field"], "mqtt.port");
+    assert_eq!(e["reason"], "invalid_port");
+}
+#[test]
+fn review_alias_codes() {
+    let c = Case::new();
+    assert_eq!(c.run("displays list", 0)["alias_error"], "config_missing");
+    fs::write(
+        c.config(),
+        "[displays.x]\ntechnology='hdmi'\n[displays.y]\ntechnology='hdmi'",
+    )
+    .unwrap();
+    assert_eq!(
+        c.run("displays list", 0)["alias_error"],
+        "display_double_match"
+    );
+    fs::write(c.config(), "broken").unwrap();
+    assert_eq!(c.run("displays list", 0)["alias_error"], "invalid_settings");
+}
+#[test]
+fn review_password_device() {
+    let c = Case::new();
+    fs::write(c.config(), include_str!("../../../../config/example.toml")).unwrap();
+    fixture(
+        "conflict",
+        c.pipe(
+            "config set-password --device-id stale",
+            b"synthetic-marker",
+            3,
+        ),
+    );
+    assert_eq!(c.read()["password_stored"], false);
+    fixture(
+        "password",
+        c.pipe(
+            "config set-password --device-id gaming-pc",
+            b"synthetic-marker",
+            0,
+        ),
+    );
+}
+#[test]
+fn review_preview() {
+    let c = Case::new();
+    let draft = c.run("config init --dry-run", 0);
+    fixture("preview", draft.clone());
+    assert!(draft["settings"]["profiles"]["current"]["on"][0]["timing"]["value"].is_string());
+    assert_eq!(fs::read_dir(&c.0).unwrap().count(), 0);
+    c.edit("config write", draft.clone(), 0);
+    assert_eq!(c.read()["settings"], draft["settings"]);
+}
+
+#[test]
+fn review_password_device_during_input() {
+    use std::io::{BufRead, BufReader};
+    let c = Case::new();
+    let cfg = "[displays]\n[mqtt]\nhost='broker.example'\nusername='example'\ndevice_id='pc'\n";
+    fs::write(c.config(), cfg).unwrap();
+    let mut child = c
+        .command("config set-password --device-id pc --json")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn_owned();
+    // The transport warning proves the initial configuration was read.
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    stderr.read_line(&mut line).unwrap();
+    fs::write(c.config(), cfg.replace("'pc'", "'other'")).unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"synthetic-marker")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(line.contains("Warning"));
+    fixture("conflict", serde_json::from_slice(&out.stdout).unwrap());
+    assert_eq!(c.read()["password_stored"], false);
+    fs::write(c.config(), cfg).unwrap();
+    assert_eq!(c.read()["password_stored"], false);
+}
+
+#[test]
+fn init_warns_for_each_revoked_profile() {
+    let c = Case::new();
+    c.init();
+    c.run("profiles capture keep", 0);
+    for name in ["dp_only", "hdmi_only", "keep"] {
+        c.edit(
+            &format!("profiles allow-mqtt {name} --enable"),
+            json!({"schema_version":1,"revision":c.read()["revision"]}),
+            0,
+        );
+    }
+    let report = c.run("config init --force", 0);
+    assert_eq!(report["previously_allowed"], true);
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    for name in ["dp_only", "hdmi_only"] {
+        assert!(warnings.iter().any(|w| w.as_str().unwrap().contains(name)));
+    }
+    assert_eq!(c.read()["settings"]["profiles"]["keep"]["unattended"], true);
+    assert_ne!(c.run("config init --force", 0)["previously_allowed"], true);
+}
+
+#[test]
+fn private_error_paths() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    for (field, parent) in [
+        (json!({"mqtt":{"synthetic-marker.port":true}}), "mqtt"),
+        (
+            json!({"mqtt":{"password":{"synthetic-marker":null}}}),
+            "mqtt.password",
+        ),
+        (
+            json!({"mqtt":{"discovery":{"synthetic-marker":null}}}),
+            "mqtt.discovery",
+        ),
+        (
+            json!({"profiles":{"synthetic-marker":{"on":[]}}}),
+            "profiles.*.on",
+        ),
+        (
+            json!({"displays":{"synthetic-marker":{"technology":null}}}),
+            "displays.*.technology",
+        ),
+        (
+            json!({"profiles":{"A":{"on":[{"synthetic-marker":false}]}}}),
+            "profiles.A.on[0]",
+        ),
+        (
+            json!({"profiles":{"password":{"synthetic-marker":null}}}),
+            "profiles.*",
+        ),
+        (json!({"synthetic-marker":false}), "settings"),
+    ] {
+        let mut req = write_request(&c);
+        for (k, v) in field.as_object().unwrap() {
+            req["settings"][k] = v.clone();
+        }
+        let response = c.edit("config write", req, 3);
+        assert_eq!(response["field"], parent);
+    }
+    for (raw, parent) in [
+        ("[displays]\n[mqtt]\n'synthetic-marker.x'=true", "mqtt"),
+        (
+            "[displays]\n[profiles.'synthetic-marker.name']\non=[]",
+            "profiles.*.on",
+        ),
+        (
+            "[displays.synthetic-marker]\ntechnology='broken'",
+            "displays.*.technology",
+        ),
+    ] {
+        fs::write(c.config(), raw).unwrap();
+        let response = c.run("config read", 3);
+        assert_eq!(response["field"], parent);
+        assert!(!response.to_string().contains("synthetic-marker"));
+    }
+}
+
+#[test]
+fn backup_case_collision() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    fs::write(c.0.join("config.toml.bak"), "first").unwrap();
+    fs::write(c.0.join("config.toml.bak.1"), "second").unwrap();
+    let other = c.0.join("CONFIG.toml");
+    if !other.exists() {
+        // Case-sensitive systems still exercise the collision with an
+        // occupied but ineligible first numbered slot.
+        fs::create_dir(c.0.join("config.toml.bak.2")).unwrap();
+        c.edit(
+            "profiles delete A",
+            json!({"schema_version":1,"revision":c.read()["revision"]}),
+            0,
+        );
+        assert_eq!(
+            fs::read_to_string(c.0.join("config.toml.bak.3")).unwrap(),
+            FILE
+        );
+    } else {
+        let mut child = Command::new(BIN)
+            .arg("--config")
+            .arg(other)
+            .args(["--json", "profiles", "delete", "A"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn_owned();
+        let req = json!({"schema_version":1,"revision":c.read()["revision"]});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(req.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            fs::read_to_string(c.0.join("CONFIG.toml.bak.2")).unwrap(),
+            FILE
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(c.0.join("config.toml.bak.1")).unwrap(),
+        "second"
+    );
+}
+
+#[test]
+fn backup_nonfiles_do_not_set_number() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    fs::write(c.0.join("config.toml.bak"), "first").unwrap();
+    fs::create_dir(c.0.join("config.toml.bak.707")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(c.config(), c.0.join("config.toml.bak.708")).unwrap();
+    c.edit(
+        "profiles delete A",
+        json!({"schema_version":1,"revision":c.read()["revision"]}),
+        0,
+    );
+    assert_eq!(
+        fs::read_to_string(c.0.join("config.toml.bak.1")).unwrap(),
+        FILE
+    );
+}
+
+#[test]
+fn backup_exhaustion_wraps() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    fs::write(c.0.join("config.toml.bak"), "first").unwrap();
+    fs::write(c.0.join(format!("config.toml.bak.{}", u64::MAX)), "last").unwrap();
+    fs::write(c.0.join("config.toml.bak.1"), "occupied").unwrap();
+    c.edit(
+        "profiles delete A",
+        json!({"schema_version":1,"revision":c.read()["revision"]}),
+        0,
+    );
+    assert_eq!(
+        fs::read_to_string(c.0.join("config.toml.bak.2")).unwrap(),
+        FILE
+    );
+    assert_eq!(
+        fs::read_to_string(c.0.join("config.toml.bak.1")).unwrap(),
+        "occupied"
+    );
+}
+
+#[test]
+fn backup_exhaustion_with_occupied_range() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    fs::write(c.0.join("config.toml.bak"), "first").unwrap();
+    for i in (1..=256u64).chain([u64::MAX]) {
+        fs::write(c.0.join(format!("config.toml.bak.{i}")), "copy").unwrap();
+    }
+    c.edit(
+        "profiles delete A",
+        json!({"schema_version":1,"revision":c.read()["revision"]}),
+        0,
+    );
+    assert_eq!(
+        fs::read_to_string(c.0.join("config.toml.bak.257")).unwrap(),
+        FILE
+    );
+}
+
+#[test]
+fn probe_rejects_broken_json_without_echoing_password() {
+    let c = Case::new();
+    for input in [
+        r#"{"password":"synthetic-marker" "#,
+        r#"{"schema_version":1,"mqtt":{},"mqtt":{}}"#,
+    ] {
+        assert_eq!(
+            c.pipe("config test-mqtt", input.as_bytes(), 3)["code"],
+            "invalid_input"
+        );
+    }
+}
+
+#[test]
+fn published_config_verification_failure_is_a_warning() {
+    let c = Case::new();
+    c.run("config init", 0);
+    let r = c.fault("config init --force", 0, "verification-failed");
+    assert!(
+        r["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("Settings saved"))
+    );
+    let mut req = write_request(&c);
+    req["settings"]["mqtt"] = json!({"host":"broker.example","device_id":"desktop"});
+    let mut child = c
+        .command("config write --json")
+        .env("DISPLAY2MQTT_SIM_FAULT", "verification-failed")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn_owned();
+    write!(child.stdin.take().unwrap(), "{req}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let mut answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(answer["revision"], c.read()["revision"]);
+    assert_ne!(answer["revision"], req["revision"]);
+    answer["revision"] = json!("opaque");
+    let fixtures: Value =
+        serde_json::from_str(include_str!("../fixtures/daemon-control.json")).unwrap();
+    assert_eq!(answer, fixtures["unverified"]);
+    let warning = fixtures["unverified"]["warnings"][0].as_str().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains(warning));
+    assert!(!c.config().with_extension("toml.bak.2").exists());
+    c.run("config validate", 0);
+}
+
+#[test]
+fn broker_input_and_password_errors_are_fixed() {
+    let c = Case::new();
+    let req = json!({"schema_version":1,"mqtt":{"host":"127.0.0.1","username":"someone","device_id":"test"}});
+    for line in ["\n".into(), "a\nb".into(), "a\r".into(), "x".repeat(2561)] {
+        assert_eq!(
+            c.pipe("config test-mqtt", format!("{req}\n{line}").as_bytes(), 3)["code"],
+            "invalid_password"
+        );
+    }
+    assert_eq!(
+        c.edit("config test-mqtt", req.clone(), 3)["code"],
+        "password_missing"
+    );
+    let mut bad = req;
+    bad["mqtt"]["port"] = json!(0);
+    let r = c.edit("config test-mqtt", bad, 3);
+    assert_eq!(r["field"], "mqtt.port");
+    assert_eq!(r["reason"], "invalid_port");
+    assert_eq!(
+        c.pipe("config test-mqtt", &vec![b'x'; 4 * 1024 * 1024 + 1], 3)["code"],
+        "invalid_input"
+    );
+    assert!(!c.config().exists());
+}
+
+#[test]
+fn custom_capture_survives_settings_round_trip() {
+    let c = Case::new();
+    c.init();
+    c.run("profiles apply dp_only", 0);
+    let path = c.0.join("Display2MQTT/sim/layout.json");
+    let mut layout: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    layout[0][1]["custom_scaling"] = json!(true);
+    fs::write(&path, layout.to_string()).unwrap();
+    let result = c.run("profiles capture custom", 0);
+    assert!(result["warnings"].to_string().contains("custom scaling"));
+    let r = c.read();
+    let timing = &r["settings"]["profiles"]["custom"]["on"][0]["timing"]["value"];
+    assert_eq!(timing, "v2:custom:fixture-0");
+    let mut req = json!({"schema_version":1,"revision":r["revision"],"settings":r["settings"]});
+    req["settings"]["profiles"]["custom"]["on"][0]["refresh"] = json!("60");
+    c.edit("config write", req, 0);
+    assert_eq!(
+        &c.read()["settings"]["profiles"]["custom"]["on"][0]["timing"]["value"],
+        timing
+    );
+    let result = c.run("profiles apply custom", 0);
+    assert!(result["warning"].as_str().unwrap().contains("mode"));
+}
+
+#[test]
+fn custom_capture_warns_on_apply_and_no_change() {
+    let c = Case::new();
+    c.init();
+    c.run("profiles apply hdmi_only", 0);
+    fs::write(
+        c.config(),
+        c.text().replace("v1:fixture-0", "v2:custom:fixture-0"),
+    )
+    .unwrap();
+    let result = c.run("profiles apply dp_only", 0);
+    assert_eq!(result["outcome"], "applied");
+    assert!(
+        result["warning"]
+            .as_str()
+            .unwrap()
+            .contains("graphics driver")
+    );
+    assert!(c.run("profiles apply dp_only", 0)["warning"].is_string());
+}
+
+#[test]
+fn handwritten_profile_reactivates_without_scaling_warning() {
+    let c = Case::new();
+    c.init();
+    c.run("profiles apply dp_only", 0);
+    fs::write(
+        c.config(),
+        FILE.replace("[profiles.Zoo]", "[profiles.Zoo]\noff = ['a']"),
+    )
+    .unwrap();
+    let result = c.run("profiles apply Zoo", 0);
+    assert_eq!(result["outcome"], "applied");
+    assert!(result.get("warning").is_none());
+}

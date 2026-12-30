@@ -1,0 +1,588 @@
+import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+
+// Fluent's thumb uses its own palette. In contrast mode keep the same
+// scrolling surface and offset, with a draggable Windows-coloured thumb.
+component SettingsScroll inherits Rectangle {
+    in-out property <length> content-height <=> scroll.content-height;
+    in-out property <length> content-y <=> scroll.content-y;
+    out property <length> visible-height <=> scroll.visible-height;
+    scroll := ScrollView {
+        vertical-scrollbar-policy: Theme.contrast ? ScrollBarPolicy.always-off : ScrollBarPolicy.as-needed;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        @children
+    }
+    if Theme.contrast && content-height > visible-height: Rectangle {
+        width: 14px; x: root.width - self.width; background: Theme.window-bg;
+        property <length> maximum: root.content-height - root.visible-height;
+        property <length> travel: self.height - thumb.height;
+        thumb := Rectangle {
+            width: 6px; height: max(16px, parent.height * (root.visible-height / root.content-height));
+            y: parent.travel * clamp(-root.content-y / parent.maximum, 0, 1);
+            background: Theme.window-text;
+        }
+        TouchArea {
+            property <length> grab;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    if self.mouse-y < thumb.y { root.content-y = min(0px, root.content-y + root.visible-height); }
+                    else if self.mouse-y > thumb.y + thumb.height { root.content-y = max(-parent.maximum, root.content-y - root.visible-height); }
+                    self.grab = self.mouse-y - thumb.y;
+                }
+            }
+            moved => {
+                if self.pressed && parent.travel > 0px {
+                    root.content-y = -parent.maximum * clamp((self.mouse-y - self.grab) / parent.travel, 0, 1);
+                }
+            }
+        }
+    }
+}
+
+// Read-only regions have no buttons to receive keyboard focus.
+component ReadingArea inherits FocusScope {
+    in property <color> ink;
+    in property <string> label;
+    in-out property <length> offset <=> scroller.content-y;
+    in-out property <length> extent <=> scroller.content-height;
+    accessible-role: groupbox;
+    accessible-label: label;
+    key-pressed(event) => {
+        if event.text == Key.DownArrow || event.text == Key.PageDown {
+            offset = min(0px, max(scroller.visible-height - scroller.content-height, offset - (event.text == Key.PageDown ? scroller.visible-height : 40px)));
+            return accept;
+        }
+        if event.text == Key.UpArrow || event.text == Key.PageUp {
+            offset = min(0px, offset + (event.text == Key.PageUp ? scroller.visible-height : 40px));
+            return accept;
+        }
+        return reject;
+    }
+    scroller := SettingsScroll {
+        @children
+    }
+    Rectangle { border-width: root.has-focus ? 2px : 0px; border-color: root.ink; border-radius: 6px; }
+}
+
+export component Preview inherits Window {
+    in property <string> stage;
+    in property <bool> has-active;
+    in property <bool> all-on;
+    in property <int> shared-count;
+    in property <bool> paused;
+    in property <bool> has-broker;
+    property <bool> setup: stage!="";
+    property <bool> access: stage=="access";
+    property <bool> ready: stage=="ready";
+    property <bool> first-page: stage=="displays";
+    in property <bool> needs-setup;
+    in property <bool> attention;
+    in property <string> current;
+    in property <string> connection;
+    in property <string> message;
+    in property <string> quit-label;
+    in property <string> exit-note;
+    in property <string> control;
+    in property <[string]> profiles;
+    in property <bool> busy;
+    in property <bool> extending;
+    in property <bool> can-control;
+    in property <bool> can-register;
+    in property <bool> registered;
+    in property <image> symbol;
+    callback perform(string, string);
+    in property <[{live:bool,tech:string,monitor:string,resolution:string,rate:string,main:bool}]> outputs;
+    in property <bool> compact;
+    in property <bool> about;
+    in property <bool> logging;
+    in property <string> page;
+    in property <string> edit-mode;
+    in property <string> edit-message;
+    in property <string> probe-error;
+    in property <string> edit-state;
+    in property <string> host;
+    in property <string> port;
+    in property <string> device;
+    in property <string> user;
+    in property <string> password-state;
+    in property <string> edit-name;
+    in property <string> original;
+    in-out property <length> broker-offset;
+    in property <bool> editing;
+    in property <bool> encrypted;
+    in property <bool> dirty;
+    in property <bool> replacing;
+    in property <bool> removable;
+    in property <bool> tested;
+    in property <bool> discovery;
+    in property <bool> restore;
+    in property <bool> changed-broker;
+    in property <bool> can-edit;
+    in property <[bool]> allowed;
+    property <bool> manage: !compact && !about && !logging && page=="manage";
+    property <bool> form: editing && (home || manage);
+    property <bool> locked: busy || edit-state=="confirm" || edit-state=="retry" || edit-state=="conflict";
+    in property <string> start-state;
+    in property <string> credit;
+    in property <string> file-state;
+    property <bool> home: !compact && !about && !logging && page == "home";
+    property <bool> startup: !compact && !about && !logging && page == "startup-page";
+    out property <bool> credit-focused: credit-keys.has-focus;
+    public function focus-credit() { credit-keys.focus(); }
+    in property <string> log-text;
+    in-out property <length> log-offset;
+    in property <string> config-file;
+    in property <string> warning;
+    in property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    in property <string> font: "Segoe UI";
+    title: "Display2MQTT";
+    default-font-family: font; default-font-size: 14px;
+    in property <bool> restart-needed;
+    in property <bool> connected;
+    in property <string> subtitle;
+    in property <[string]> details;
+    in property <bool> long-names;
+    property <int> columns: long-names ? 1 : 3;
+    property <int> map-height: outputs.length == 0 ? 0 : outputs.length == 1 ? 84 : 122;
+    in property <[int]> offsets;
+    in property <int> row-total;
+    in property <bool> has-action;
+    property <int> list-height: min(row-total,190);
+    property <int> notice-height: message == "" && warning == "" ? 0 : ceil(note.preferred-height / 1px) + 10;
+    out property <int> frame-height: compact ? 124 + map-height + list-height + notice-height : 590;
+    width: compact ? 336px : 930px;
+    preferred-height: frame-height * 1px;
+    max-height: frame-height * 1px;
+    min-height: compact ? frame-height * 1px : 440px;
+    out property <length> footer-top: self.height - 56px;
+    property <color> good: Theme.foreground(dark ? #7fdcb0 : #12734c);
+    property <string> screen: "M2 1 H14 Q16 1 16 3 V9 Q16 11 14 11 H2 Q0 11 0 9 V3 Q0 1 2 1 Z M8 11 V14 M5 14 H11";
+    property <int> switches;
+    property <float> progress: switches;
+    animate progress { duration: 250ms; }
+    public function pulse() { switches += 1; }
+    out property <float> light: progress - floor(progress);
+    property <color> ink: Theme.foreground(dark ? #e9f4f3 : #0c2a30);
+    property <color> quiet: Theme.foreground(dark ? #9dbcbd : #466569);
+    property <color> raised: Theme.surface(dark ? #143840 : #ffffff);
+    property <color> edge: Theme.foreground(dark ? #315861 : #b3cbcb);
+    property <color> lit: Theme.selected(dark ? #ffb27d : #b9480f);
+    property <color> on-lit: Theme.on-selected(dark ? #351704 : #ffffff);
+    background: Theme.surface(dark ? #0d272d : #f5f9f8);
+    callback review-theme(bool);
+    review-theme(d) => { Palette.color-scheme = d ? ColorScheme.dark : ColorScheme.light; }
+    if !compact: Rectangle {
+        x: 0px; width: 205px; background: Theme.surface(root.dark ? #0a2025 : #e6efee);
+        if Theme.contrast: Path { x: 22px; y: 25px; width: 22px; height: 22px;
+            stroke: Theme.window-text; stroke-width: 2px; stroke-line-cap: round;
+            commands: "M5 16H9C14 16 11 8 18 8M9 16C14 16 11 24 18 24 M18 5H27V12H18Z M18 20H27V27H18Z"; }
+        if !Theme.contrast: Image { x: 20px; y: 22px; source: root.symbol; width: 26px; height: 26px; }
+        Text { x: 54px; y: 26px; text: "Display2MQTT"; font-weight: 600; color: root.ink; }
+        if !root.setup: Rectangle {
+            for item[i] in [Words.label-displays, Words.home-assistant, Words.label-startup, Words.label-log, Words.label-about]: Choice {
+                x: 13px; y: 73px + i*41px; width: 180px; height: 38px; dark: root.dark;
+                label: item; active-page: i == (root.about ? 4 : root.logging ? 3 : root.home ? 1 : root.startup ? 2 : 0); flat: true;
+                glyph: i == 0 ? root.screen : i == 1 ? "M1 8 L8 1 L15 8 V15 H10 V10 H6 V15 H1 Z" : i == 2 ? "M8 1 V8 M4 3 A6.5 6.5 0 1 0 12 3" : i == 3 ? "M1 1 H14 V15 H1 Z M4 5 H11 M4 8 H11 M4 11 H8"
+                    : "M8 1 A7 7 0 1 1 7.99 1 Z M8 7 V11 M8 4 V4.5";
+                activate => { root.perform(i == 0 ? "settings" : i == 1 ? "home" : i == 2 ? "startup-page" : i == 3 ? "log" : "about",""); }
+            }
+            Choice { x: 13px; y: root.height - 147px; width: 180px; flat: true; dark: root.dark;
+                glyph: "M7 1 H1 V15 H7 M6 8 H16 M12 4 L16 8 L12 12"; label: Words.quit-tray;
+                activate => { root.perform("quit",""); } }
+            Text { x: 25px; y: root.height - 107px; width: 165px; wrap: word-wrap; color: root.quiet;
+                font-size: 12px; text: root.exit-note; }
+        }
+        if root.setup: Rectangle {
+            for label[i] in [Words.label-displays,Words.profiles,Words.home-assistant,Words.access,Words.label-startup,Words.ready]: Rectangle {
+                property <int> number: root.ready && !root.has-broker && i==5 ? 4 : i+1;
+                visible: !root.ready || root.has-broker || i<3 || i==5;
+                property <bool> here: root.stage==["displays","profiles","broker","access","startup","ready"][i];
+                x: 13px; y: 66px + (number - 1)*34px; width: 180px; height: 32px; border-radius: 7px;
+                background: here ? root.raised : transparent;
+                border-width: Theme.contrast && here ? 1px : 0px; border-color: root.ink;
+                Text { x: 10px; text: parent.number + "   " + label; vertical-alignment: center;
+                    font-weight: parent.here ? 600 : 400; color: parent.here ? root.lit : root.quiet; }
+            }
+            Text { x: 22px; y: root.height - 166px; width: 165px; text: Words.setup-help; font-size: 12px; color: root.quiet; wrap: word-wrap; }
+            Choice { x: 13px; y: root.height - 126px; width: 180px; label: Words.leave; flat: true; dark: root.dark;
+                enabled: !root.busy; activate => { root.perform("leave",""); } }
+        }
+        Text { x: 25px; y: root.height - (root.setup ? 32px : 49px); font-size: 13px; text: root.form && root.home && root.changed-broker ? "" : (root.connected ? "✓   " : "") + root.connection;
+            color: root.connected ? root.good : root.quiet; }
+    }
+    if startup || ((home || manage) && !form): Rectangle {
+        x: 239px; width: 655px;
+        Text { x: 0px; y: 30px; text: root.startup ? (root.setup ? Words.start-at-sign-in : Words.label-startup) : root.home ? Words.home-assistant : Words.profiles; color: root.ink; font-size: 25px; font-weight: 600; }
+        Text { x: 0px; y: 75px; width: parent.width; text: root.startup ? root.start-state : root.file-state; color: root.quiet; wrap: word-wrap; }
+    }
+    if form: Rectangle {
+        x: 239px; width: 655px;
+        property <bool> listing: root.edit-mode=="manage";
+        property <bool> ask: root.edit-state=="confirm";
+        property <bool> retry: root.edit-state=="retry";
+        property <bool> conflict: root.edit-state=="conflict";
+        property <bool> failed: root.edit-state=="failed";
+        property <bool> plain: failed && root.encrypted;
+        property <string> notice: root.busy ? root.message : root.probe-error!="" && root.edit-message==root.probe-error ? "" : root.edit-message!="" ? root.edit-message :
+            root.restart-needed ? Words.restart-needed : root.has-action || root.attention ? root.message : "";
+        Text { x: 0px; y: 27px; color: root.ink; font-size: 25px; font-weight: 600;
+            text: root.access ? Words.allow : root.home ? Words.home-assistant : parent.listing ? Words.profiles : root.edit-mode=="delete" ? Words.delete : root.edit-mode=="rename" ? Words.rename : Words.capture; }
+        Text { x: 0px; y: 69px; color: root.quiet;
+            text: root.access ? Words.access-help : root.home ? Words.home-intro : parent.listing ? (root.setup && root.profiles.length==1 ? Words.one-layout : Words.profilehelp) : root.edit-mode=="delete" ? Words.deletehelp : root.edit-mode=="rename" ? Words.renamehelp : Words.capturehelp; }
+        property <bool> first-grant: root.home && ask && !root.has-broker;
+        if first-grant: ReadingArea {
+            x: 0px; y: 102px; width: parent.width; height: root.height - 171px;
+            ink: root.ink; label: root.edit-message; extent: question.preferred-height;
+            question := Text { x: 0px; y: 0px; width: 620px; text: root.edit-message; color: root.ink; wrap: word-wrap; }
+        }
+        if root.home && !first-grant: broker := SettingsScroll {
+            x: 0px; y: 102px; width: parent.width; height: root.height - (parent.notice=="" ? 171px : 210px);
+            property <length> risk-space: parent.plain || !root.encrypted ? 32px : 0px;
+            property <length> row-size: root.long-names ? 72px : 39px;
+            property <length> access-top: root.access ? 0px : 302px + self.risk-space;
+            property <bool> failed: root.probe-error!="";
+            changed failed => {
+                if self.failed && (self.content-y + 201px < 0px || self.content-y + 282px > self.visible-height) { self.content-y = min(0px, self.visible-height - 282px); }
+            }
+            content-y <=> root.broker-offset;
+            content-height: root.stage=="broker" ? 255px + self.risk-space : self.access-top + root.profiles.length*self.row-size + (root.access ? 0px : 88px);
+            function reveal(top:length){
+                if top + self.content-y < 0px { self.content-y = -top; }
+                else if top + 40px + self.content-y > self.visible-height { self.content-y = self.visible-height - 40px - top; }
+            }
+            if !root.access: Rectangle {
+                for label[i] in [Words.broker-address,Words.user-name,Words.label-password,Words.device-name,Words.encrypt-connection]: Text {
+                    x: 0px; y: 8px + i*42px; text: label; color: root.quiet;
+                }
+                Field { x: 168px; y: 0px; width: 316px; label: Words.broker-address; initial: root.host; dark: root.dark; enabled: !root.locked;
+                    focused => { broker.reveal(self.y); } edited(v) => { root.perform("host",v); } }
+                Text { x: 499px; y: 8px; text: Words.port; color: root.quiet; }
+                Field { x: 540px; y: 0px; width: 90px; label: Words.port; initial: root.port; dark: root.dark; enabled: !root.locked;
+                    focused => { broker.reveal(self.y); } edited(v) => { root.perform("port",v); } }
+                Field { x: 168px; y: 42px; width: 462px; label: Words.user-name; initial: root.user; dark: root.dark; enabled: !root.locked;
+                    focused => { broker.reveal(self.y); } edited(v) => { root.perform("user",v); } }
+                Rectangle {
+                    x: 168px; y: 84px; width: 462px; height: 35px; border-radius: 6px; background: root.raised;
+                    border-width: 1px; border-color: root.edge;
+                    Text { x: 10px; width: root.removable ? 265px : 312px; wrap: word-wrap; font-size: 13px; text: root.password-state; color: root.ink; vertical-alignment: center; }
+                    if root.replacing: FocusScope {
+                        x: 0px; width: 280px; enabled: !root.locked;
+                        accessible-role: text-input; accessible-label: Words.label-password + ", " + root.password-state;
+                        changed has-focus => { if self.has-focus { broker.reveal(84px); } }
+                        init => { self.focus(); }
+                        key-pressed(e) => {
+                            if !e.modifiers.alt && !e.modifiers.meta &&
+                                ((e.modifiers.control && !e.modifiers.shift && (e.text=="v" || e.text=="V")) ||
+                                 (e.modifiers.shift && !e.modifiers.control && e.text==Key.Insert)) {
+                                root.perform("paste",""); return accept;
+                            }
+                            if e.text==Key.Backspace { root.perform("back",""); return accept; }
+                            if e.text==Key.Tab || e.text==Key.Backtab || e.modifiers.control || e.modifiers.meta { return reject; }
+                            root.perform("key",e.text); return accept;
+                        }
+                        Rectangle { border-radius: 6px; border-width: parent.has-focus ? 2px : 0px; border-color: root.ink; }
+                        TouchArea { clicked => { parent.focus(); } }
+                    }
+                    Choice { x: root.removable ? 282px : 326px; width: root.removable ? 90px : 136px; height: 35px;
+                        enabled: !root.locked; flat: true; dark: root.dark; label: root.replacing ? Words.cancel : root.removable ? Words.replace : Words.enter;
+                        focused => { broker.reveal(84px); } activate => { root.perform(root.replacing ? "keep" : "replace",""); } }
+                    if root.removable: Choice { x: 372px; width: 90px; height: 35px; dark: root.dark; flat: true; label: Words.remove;
+                        enabled: !root.locked; focused => { broker.reveal(84px); } activate => { root.perform("remove",""); } }
+                }
+                Field { x: 168px; y: 126px; width: 462px; label: Words.device-name; initial: root.device; dark: root.dark; enabled: !root.locked;
+                    focused => { broker.reveal(self.y); } edited(v) => { root.perform("device",v); } }
+                Toggle { x: 164px; y: 168px; dark: root.dark; checked: root.encrypted; label: Words.encrypt-connection;
+                    enabled: !root.locked && !root.encrypted;
+                    focused => { broker.reveal(self.y); } toggle => { root.perform("encrypt",""); } }
+                Text { x: 222px; y: 175px; color: root.ink; text: root.encrypted ? Words.on : Words.label-off; }
+                Choice { x: 168px; y: 207px; width: 148px; dark: root.dark; label: Words.test; enabled: !root.locked;
+                    focused => { broker.reveal(self.y); } activate => { root.perform("test",""); } }
+                if root.tested && !broker.failed: Text { x: 337px; y: 215px; text: "✓  " + Words.test-ok; color: root.good; }
+                if broker.failed: Text { x: 333px; y: 201px; width: 300px; height: 48px;
+                    text: root.probe-error; color: Theme.foreground(root.dark ? #ff9da7 : #a02140);
+                    font-size: 13px; wrap: word-wrap; vertical-alignment: center; }
+                if broker.risk-space > 0px: Text { x: 0px; y: 253px; width: 632px; text: Words.risk; color: root.quiet; font-size: 13px; wrap: word-wrap; }
+            }
+            if !root.setup: Rectangle {
+                Text { x: 0px; y: 260px + broker.risk-space; text: Words.allow; font-weight: 600; font-size: 15px; color: root.ink; }
+                Text { x: 0px; y: 282px + broker.risk-space; text: Words.explain; color: root.quiet; font-size: 13px; }
+            }
+            if root.stage!="broker": Rectangle {
+                for name[i] in root.profiles: Rectangle {
+                    x: 0px; y: broker.access-top + i*broker.row-size; height: broker.row-size; width: 630px;
+                    Rectangle { y: 0px; height: 1px; background: root.edge; }
+                    profile-title := Text { x: 0px; width: root.long-names ? 560px : min(350px,self.preferred-width); y: 0px; height: root.long-names ? 45px : parent.height; text: name; wrap: char-wrap; font-weight: 600; color: root.ink; vertical-alignment: center; }
+                    Text { x: root.long-names ? 0px : profile-title.width + 12px; y: root.long-names ? 44px : 0px; height: parent.height - self.y; width: 565px - self.x; text: root.details[i]; color: root.quiet; overflow: elide; vertical-alignment: center; }
+                    Toggle { x: 582px; dark: root.dark; label: name; checked: root.allowed[i]; enabled: !root.locked;
+                        focused => {
+                            if parent.y + broker.content-y < 0px { broker.content-y = -parent.y; }
+                            else if parent.y + parent.height + broker.content-y > broker.visible-height {
+                                broker.content-y = broker.visible-height - parent.height - parent.y;
+                            }
+                        }
+                        toggle => { root.perform("allow",name); } }
+                }
+            }
+            if !root.setup: Rectangle {
+                for label[i] in [Words.discovery,Words.restore]: Rectangle {
+                    x: 0px; y: broker.access-top + root.profiles.length*broker.row-size + i*42px; height: 42px; width: 630px;
+                    Text { x: 0px; text: label; color: root.ink; vertical-alignment: center; }
+                    Toggle { x: 582px; dark: root.dark; label: label; checked: i==0 ? root.discovery : root.restore; enabled: !root.locked;
+                        focused => { broker.reveal(parent.y); } toggle => { root.perform(i==0 ? "discovery" : "restore",""); } }
+                }
+            }
+        }
+        if listing: layouts := SettingsScroll {
+            x: 0px; y: 109px; width: parent.width; height: root.height - 210px;
+            property <length> row-size: root.long-names ? 106px : 76px;
+            content-height: root.profiles.length*self.row-size;
+            function reveal(top:length) {
+                if top + self.content-y < 0px { self.content-y = -top; }
+                else if top + self.row-size + self.content-y > self.visible-height { self.content-y = self.visible-height - self.row-size - top; }
+            }
+            for name[i] in root.profiles: Rectangle {
+                x: 0px; y: i*layouts.row-size; width: 630px; height: layouts.row-size;
+                Rectangle { y: 0px; height: 1px; background: root.edge; }
+                title := Text { x: 0px; y: (parent.height - self.height - 20px)/2; width: 340px; height: self.preferred-height; text: name; wrap: char-wrap; font-weight: 600; color: root.ink; }
+                Text { x: 0px; y: title.y + title.height + 3px; text: root.details[i]; color: root.quiet; font-size: 13px; }
+                for label[j] in [Words.tryit,Words.rename,Words.delete]: Choice {
+                    visible: !root.setup || (j!=2 && (j!=0 || root.profiles.length>1));
+                    x: (root.setup ? 444px : 350px) + j*96px; width: 88px; label: label; dark: root.dark; enabled: self.visible && !root.locked;
+                    accessible-label: label + ", " + name;
+                    focused => { layouts.reveal(parent.y); }
+                    activate => { root.perform(j==0 ? "profile" : j==1 ? "rename" : "delete",name); }
+                }
+            }
+        }
+        if root.manage && !listing: Rectangle {
+            x: 0px; y: 122px; width: 620px; height: 156px;
+            Text { x: 0px; y: 0px; width: parent.width; text: root.original; wrap: char-wrap; color: root.ink; font-weight: 600; }
+            if root.edit-mode!="delete": Text { x: 0px; y: 72px; text: Words.name; color: root.quiet; }
+            if root.edit-mode!="delete": Field { x: 145px; y: 63px; width: 465px; label: Words.name; dark: root.dark; initial: root.edit-name;
+                enabled: !root.locked; edited(v) => { root.perform("name",v); } }
+        }
+        if !first-grant: Text { x: 0px; y: root.height - 91px; width: 650px; text: parent.notice; wrap: word-wrap; font-size: 13px; color: root.ink; }
+        if root.stage=="broker" && root.paused && !root.dirty && !root.locked: Choice { x: 0px; y: root.footer-top; width: 252px; label: root.control; dark: root.dark;
+            activate => { root.perform("resume",""); } }
+        if root.home && root.restart-needed && !root.paused && !root.dirty && !plain && !retry && !conflict: Choice { x: 0px; y: root.footer-top; width: 120px; label: Words.restart; dark: root.dark;
+            enabled: !root.locked; activate => { root.perform("restart",""); } }
+        if plain: Choice { x: 0px; y: root.footer-top; width: 211px; dark: root.dark; label: Words.plain;
+            enabled: !root.locked; activate => { root.perform("plain",""); } }
+        property <bool> advance: root.setup && (listing || (root.home && !root.dirty && !root.locked));
+        property <bool> previous: root.setup && (listing || (root.home && !ask && !retry && !conflict));
+        if root.stage=="broker" && !root.has-broker && previous: Choice { x: 218px; y: root.footer-top; width: 136px;
+            label: Words.skip; flat: true; dark: root.dark; enabled: !root.busy; activate => { root.perform("skip",""); } }
+        Choice { x: 366px; y: root.footer-top; width: 104px; dark: root.dark;
+            label: parent.previous || parent.listing ? Words.back : parent.ask || root.manage ? Words.cancel : Words.discard; enabled: !root.busy;
+            activate => { root.perform(parent.previous ? "previous" : parent.listing ? "settings" : parent.ask ? "cancel" : "discard",""); } }
+        Choice { x: 480px; y: root.footer-top; width: 175px; dark: root.dark; selected: true;
+            label: parent.conflict ? Words.reload : parent.retry ? Words.retry : parent.ask ? Words.confirm : parent.failed ? Words.anyway :
+                parent.advance ? Words.confirm : parent.listing ? Words.capture : root.edit-mode=="delete" ? Words.delete : root.edit-mode=="rename" ? Words.rename : root.setup ? Words.next-save : Words.save;
+            enabled: !root.busy && (parent.advance || parent.listing || root.dirty || parent.conflict || parent.retry);
+            activate => { root.perform(parent.conflict ? "reload" : parent.retry ? "retry" : parent.ask ? "confirm" : parent.failed ? "anyway" : parent.advance ? "next" : parent.listing ? "capture" : "save",""); } }
+    }
+
+    credit-keys := FocusScope {
+        x: 306px; y: 300px; width: 520px; height: 44px;
+        enabled: root.about; visible: root.about;
+        accessible-role: text; accessible-label: root.credit;
+        Rectangle { border-width: credit-keys.has-focus ? 2px : 0px; border-color: root.ink; border-radius: 7px;
+            Text { text: root.credit; color: root.ink; horizontal-alignment: center; vertical-alignment: center; } }
+    }
+    if about: Rectangle {
+        x: 238px; width: 655px;
+        Text { x: 0px; y: 30px; text: Words.about-display2mqtt; font-size: 25px; font-weight: 600; color: root.ink; }
+        Text { x: 0px; y: 78px; color: root.quiet; text: Words.about-description; }
+        ReadingArea { x: 0px; y: 348px; width: parent.width; height: root.height - 360px;
+            label: Words.configuration; ink: root.ink; extent: path-label.preferred-height;
+            path-label := Text { x: 8px; y: 0px; width: 620px; text: Words.configuration + root.config-file;
+                wrap: char-wrap; color: root.ink; accessible-role: text; accessible-label: self.text; }
+        }
+        if root.can-edit: Choice { x: 462px; y: 20px; width: 190px; dark: root.dark; label: Words.again;
+            enabled: !root.busy; activate => { root.perform("setup",""); } }
+        AboutSlint { x: 68px; y: 125px; width: 520px; height: 160px; }
+    }
+    if logging: Rectangle {
+        x: 238px; width: 655px;
+        Text { x: 0px; y: 30px; text: Words.background-log; font-size: 25px; font-weight: 600; color: root.ink; }
+        Text { x: 0px; y: 76px; color: root.quiet; text: Words.log-order; }
+        ReadingArea { ink: root.ink; label: Words.background-log; offset <=> root.log-offset; extent: log-body.preferred-height; x: 0px; y: 110px; height: root.height - 210px; width: 650px;
+            log-body := Text { x: 0px; y: 0px; text: root.log-text; color: root.ink; wrap: word-wrap; width: 610px; }
+        }
+    }
+    if !about && !logging && !home && !startup && !manage: Rectangle {
+        x: root.compact ? 17px : 239px; width: root.compact ? 302px : 656px;
+        Text { x: 0px; y: root.compact ? 18px : 28px; width: root.compact ? 175px : 650px;
+            accessible-role: text; accessible-label: self.text; text: root.ready ? Words.ready : root.first-page ? Words.label-displays : root.current; overflow: elide; color: root.ink; font-size: root.compact ? 16px : 25px; font-weight: 600; }
+        if root.compact: Text { x: parent.width - self.width; y: 21px;
+            text: root.connected ? Words.connected : root.connection;
+            color: root.connected ? root.good : root.quiet; font-size: 13px; }
+        if !root.compact: Text { x: 0px; y: 68px; text: root.ready ? (root.has-broker ? root.connection + "   ·   " + root.start-state : Words.local-ready) :
+            root.first-page ? (!root.needs-setup ? Words.existing-help : root.all-on ? Words.create-help : Words.active-help) : root.subtitle; color: root.quiet; }
+        map := ReadingArea {
+            ink: root.ink; label: Words.label-displays;
+            x: 0px; y: root.compact ? 50px : 98px;
+            width: parent.width; height: root.compact ? root.map-height * 1px : root.height - (root.ready && root.has-broker ? 235px : root.setup ? 205px : 310px);
+            extent: root.outputs.length == 1 && !root.compact ? 280px : root.outputs.length * (root.compact ? 61px : 140px);
+            for item[i] in root.outputs: Rectangle {
+                height: root.compact ? 61px : 140px;
+                y: i*self.height + (root.outputs.length == 1 ? (root.compact ? 14px : 70px) : 0px);
+                x: root.compact ? 7px : 15px; width: root.compact ? 286px : 626px;
+                accessible-role: text;
+                accessible-label: (root.setup && item.monitor!="" ? item.monitor + ", " : "") + item.tech + ", " + (item.live ? item.resolution + ", " + item.rate + (item.main ? Words.main-display : "") : Words.label-off);
+                property <bool> upper: mod(i,2) == 0;
+                property <bool> single: upper && i+1 == root.outputs.length;
+                property <color> cable: item.live ? root.lit : root.edge;
+                property <length> start: root.compact ? 38px : 84px;
+                property <length> reach: root.compact ? 144px : 300px;
+                property <length> rise: single ? 1px : root.compact ? 19px : 55px;
+                property <length> end-y: root.compact ? 27px : upper ? 60px : item.live ? 70px : 78px;
+                property <length> start-y: end-y + (upper ? rise : -rise);
+                wire := Rectangle {
+                    x: parent.start - 2px; y: min(parent.end-y,parent.start-y) - 2px;
+                    width: parent.reach + 5px; height: parent.rise + 5px;
+                    property <string> curve: parent.single ? "M0 1 L300 0" :
+                        root.compact ? (parent.upper ? "M0 20 C70 20 70 0 145 0" : "M0 0 C70 0 70 20 145 20") :
+                        parent.upper ?
+                        "M0 55 C145 55 145 0 300 0" : "M0 0 C145 0 145 55 300 55";
+                    if item.live: Path {
+                        width: parent.width; height: parent.height; commands: parent.curve;
+                        stroke: root.lit; stroke-width: root.compact ? 4px : 5px; stroke-line-cap: round;
+                    }
+                    if !item.live: Path {
+                        width: parent.width; height: parent.height; commands: parent.curve;
+                        stroke: root.edge; stroke-width: root.compact ? 2px : 3px;
+                        stroke-dash-array: [5px,7px]; stroke-line-cap: round;
+                    }
+                }
+                Rectangle { width: root.compact ? 7px : 11px; height: self.width; border-radius: self.width/2;
+                    x: parent.start - self.width/2; y: parent.start-y - self.height/2; background: parent.cable; }
+                if item.live && !Theme.contrast && root.light > 0: Rectangle {
+                    property <float> t: root.light;
+                    width: root.compact ? 7px : 11px; height: self.width; border-radius: self.width/2;
+                    x: parent.start + parent.reach * (1.45*t - 1.45*t*t + t*t*t) - self.width/2;
+                    y: parent.start-y + (parent.end-y - parent.start-y)*t*t*(3 - 2*t) - self.height/2;
+                    background: white;
+                }
+                Text { x: wire.x; width: wire.width; horizontal-alignment: center;
+                    y: parent.upper ? parent.end-y - (root.compact ? 21px : 23px) : parent.end-y + 6px;
+                    color: item.live ? Theme.foreground(root.lit) : root.quiet; font-size: root.compact ? 11px : 13px;
+                    font-weight: item.live ? 600 : 400; text: item.tech + (root.outputs.length > 2 ? " " + (i+1) : ""); }
+                if root.setup && item.monitor!="": Text { x: wire.x; width: wire.width; horizontal-alignment: center;
+                    y: parent.upper ? parent.end-y - 43px : parent.end-y + 25px; text: item.monitor; color: root.ink; overflow: elide; }
+                Rectangle {
+                    x: parent.start + parent.reach; y: parent.end-y - self.height/2;
+                    width: root.compact ? 104px : 242px;
+                    height: root.compact ? (item.live ? 43px : 37px) : item.live ? 108px : 92px;
+                    border-radius: 8px; background: item.live ? root.lit : transparent;
+                    if !item.live: Path { width: parent.width; height: parent.height;
+                        commands: root.compact ? "M6 0 H96 Q102 0 102 6 V29 Q102 35 96 35 H6 Q0 35 0 29 V6 Q0 0 6 0 Z" : "M8 0 H234 Q242 0 242 8 V84 Q242 92 234 92 H8 Q0 92 0 84 V8 Q0 0 8 0 Z";
+                        stroke: root.edge; stroke-width: 2px; stroke-dash-array: [6px,5px]; }
+                    Text { y: 0px; text: !item.live ? Words.label-off : root.compact ? item.rate : item.resolution;
+                        height: parent.height - (root.compact || !item.live ? 0px : 23px); color: item.live ? root.on-lit : root.quiet;
+                        font-size: root.compact ? 12px : 18px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    if !root.compact && item.live: Text { y: 60px; horizontal-alignment: center; color: root.on-lit;
+                        font-size: 13px; text: item.rate + (item.main ? Words.main-display : ""); }
+                    Rectangle { x: parent.width/2; y: parent.height; width: root.compact ? 2px : 3px;
+                        height: root.compact ? 5px : 9px; background: item.live ? root.lit : root.edge;
+                        Rectangle { x: -self.width/2; y: parent.height; width: root.compact ? 30px : 55px; height: parent.width; background: parent.background; }
+                    }
+                }
+            }
+            for j in ceil(root.outputs.length / 2): Rectangle {
+                y: (2*j + 1)*(root.compact ? 61px : 140px) - self.height/2
+                    - (root.outputs.length == 1 && root.compact ? 19px : 0px)
+                    - (2*j+1 == root.outputs.length && root.outputs.length > 1 ? (root.compact ? 32px : 78px) : 0px);
+                x: root.compact ? 7px : 15px; width: root.compact ? 38px : 84px; height: root.compact ? 60px : 130px;
+                background: root.raised; border-color: root.edge; border-width: 2px; border-radius: 8px;
+                Rectangle { y: parent.height/5 - self.height/2; width: root.compact ? 9px : 18px; height: self.width;
+                    border-radius: self.width/2; border-width: 2px; border-color: root.quiet; }
+                for k in 2: Rectangle { width: parent.width/2; y: parent.height * (0.72 + k*0.1); height: 2px; background: root.quiet; }
+                if !root.compact: Text { y: parent.height + 10px; text: Words.this-pc; font-size: 13px; color: root.quiet; }
+            }
+        }
+        if root.outputs.length == 0 && !root.compact: Text { y: 98px + map.height/2; text: Words.no-display-information-available; color: root.quiet; }
+        if root.ready && root.has-broker: Text { x: 0px; y: root.height - 126px; color: root.ink; font-weight: 600;
+            text: Words.shared + "   " + root.shared-count + " / " + root.profiles.length; }
+        if !root.compact && !root.setup && (root.needs-setup || (root.can-edit && !root.has-broker)): Choice {
+            x: 248px; y: root.height - 203px; width: 230px; label: root.needs-setup ? Words.set-up-profiles : Words.connect;
+            dark: root.dark; enabled: !root.busy; activate => { root.perform(root.needs-setup ? "setup" : "connect",""); } }
+        if !root.compact && !root.setup: Text { x: 0px; y: root.height - 193px; text: root.profiles.length == 0 ? Words.profiles : Words.switch-to; color: root.ink; font-size: 15px; font-weight: 600; }
+        if !root.compact && !root.setup && root.can-edit: Choice { x: 490px; y: root.height - 203px; width: 164px;
+            label: Words.manage; dark: root.dark; flat: true; activate => { root.perform("manage",""); } }
+        if !root.setup: list := SettingsScroll {
+            x: 0px; y: root.compact ? map.y + map.height + 9px : root.height - 162px;
+            height: root.compact ? root.list-height * 1px : 70px; width: parent.width;
+            content-height: root.compact ? root.row-total * 1px : max(0,ceil(root.profiles.length/root.columns)*78px - 8px);
+            for name[i] in root.profiles: Choice {
+                width: root.compact ? (root.row-total > 190 ? 286px : 302px) : (root.profiles.length > root.columns ? 648px : 666px)/root.columns - 10px;
+                height: root.compact ? (root.offsets[i+1] - root.offsets[i])*1px : 68px;
+                x: root.compact ? 0px : mod(i,root.columns)*(self.width + 10px);
+                y: root.compact ? root.offsets[i]*1px : floor(i/root.columns)*78px;
+                focused => {
+                    if self.y + list.content-y < 0px { list.content-y = -self.y; }
+                    else if self.y + self.height + list.content-y > list.visible-height {
+                        list.content-y = list.visible-height - self.height - self.y;
+                    }
+                }
+                label: name; panel-row: root.compact; card: !root.compact;
+                glyph: root.compact ? "" : root.screen; detail: root.compact ? "" : root.details[i];
+                enabled: !root.busy; dark: root.dark; selected: name == root.current;
+                activate => { root.perform("profile",name); }
+            }
+        }
+        if root.profiles.length == 0 && !root.compact && !root.setup: Text { x: 0px; y: root.height - 158px; width: parent.width; wrap: word-wrap; color: root.quiet;
+            text: root.file-state; }
+    }
+    if !about && !logging && !form: Rectangle {
+        x: root.compact ? 17px : 239px; width: root.compact ? 302px : 656px;
+        if !root.compact && !root.home && (!root.setup || root.startup): HorizontalLayout {
+            x: 0px; y: root.startup ? 123px : root.footer-top; width: root.startup ? 270px : 469px; height: 36px; spacing: 4px;
+            if !root.startup: Choice { width: 219px; label: root.control; dark: root.dark; flat: true; subtle: true; enabled: !root.busy && root.can-control;
+                activate => { root.perform("control",""); } }
+            FocusScope {
+                enabled: !root.busy && root.can-register;
+                accessible-role: checkbox; accessible-label: Words.start-at-sign-in;
+                accessible-checked: root.registered; accessible-enabled: self.enabled;
+                accessible-action-default => { if self.enabled { root.perform("startup",""); } }
+                key-pressed(e) => {
+                    if e.text == " " { root.perform("startup",""); return accept; }
+                    return reject;
+                }
+                Rectangle { x: 8px; width: 16px; height: 16px; border-radius: 3px;
+                    border-width: parent.has-focus ? 2px : 1px;
+                    border-color: parent.has-focus || toggle.has-hover ? root.ink : root.quiet;
+                    if root.registered: Path { width: 12px; height: 9px; stroke: root.quiet; stroke-width: 2px;
+                        commands: "M0 4 L4 8 L12 0"; }
+                }
+                Text { x: 32px; text: Words.start-at-sign-in; font-size: 13px; color: root.quiet; }
+                toggle := TouchArea { enabled: parent.enabled; clicked => { parent.focus(); root.perform("startup",""); } }
+            }
+            if !root.setup: Choice { width: 80px; label: Words.refresh; dark: root.dark; flat: true; subtle: true;
+                activate => { root.perform(root.startup ? "startup-page" : "settings",""); } }
+        }
+        if root.startup && !root.setup: Choice { x: 0px; y: 188px; width: 245px; dark: root.dark; label: root.control;
+            enabled: !root.busy && root.can-control; activate => { root.perform("control",""); } }
+        if root.setup && !root.first-page: Choice { x: 366px; y: root.footer-top; width: 104px; label: Words.back; dark: root.dark;
+            enabled: !root.busy; activate => { root.perform("previous",""); } }
+        if root.setup: Choice { x: 480px; y: root.footer-top; width: 175px; dark: root.dark; selected: true;
+            label: root.ready ? Words.done : root.first-page && root.needs-setup ? (root.all-on ? Words.save-layouts : Words.active-only) : Words.confirm;
+            enabled: !root.busy && (!root.first-page || root.has-active);
+            activate => { root.perform(root.ready ? "leave" : "next",""); } }
+    }
+    if setup || (!about && !logging && !form): Choice {
+        x: root.setup ? 13px : root.compact ? 17px : 721px;
+        width: root.setup ? 180px : root.compact ? 201px : 174px;
+        y: root.height - (root.setup ? 86px : root.compact ? 53px : 56px);
+        label: Words.turn-all-displays-on; dark: root.dark; enabled: !root.extending;
+        activate => { root.perform("extend",""); }
+    }
+    if compact: Choice { x: 226px; width: 93px; y: root.height - 53px; label: Words.label-settings; dark: root.dark;
+            activate => { root.perform("settings",""); } }
+    note := Text {
+        visible: !root.about && !root.form;
+        x: root.compact ? 17px : 239px; y: root.compact ? parent.height - 60px - root.notice-height*1px : root.height - 84px;
+        width: root.compact ? 302px : 655px; wrap: word-wrap; font-size: 13px;
+        color: root.warning != "" || root.attention ? Theme.foreground(root.dark ? #ff9da7 : #a02140) : root.ink;
+        text: root.setup && !root.has-action && !root.attention && !root.restart-needed ? "" : root.has-action ? root.message : root.warning != "" ? root.warning : !root.compact && root.needs-setup ? "" : root.message;
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "request_id": "retry",
+  "action": "status",
+  "success": false,
+  "changed": false,
+  "requested_profile": null,
+  "actual_profile": null,
+  "duration_ms": 0,
+  "error": { "code": "busy", "message": "Status read limit reached" },
+  "ts": 1767225600000
+}

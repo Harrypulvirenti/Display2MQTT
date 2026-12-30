@@ -1,0 +1,318 @@
+{
+  "missing": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "settings": null,
+    "revision": null,
+    "display_order": [],
+    "profile_order": [],
+    "password_stored": null,
+    "effective_mqtt": null
+  },
+  "invalid": {
+    "schema_version": 1,
+    "exit_code": 3,
+    "error": "Invalid configuration. Run config validate.",
+    "code": "invalid_settings",
+    "line": 2,
+    "reason": "invalid_toml"
+  },
+  "read": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "revision": "opaque",
+    "display_order": [
+      "z",
+      "a"
+    ],
+    "profile_order": [
+      "Zoo",
+      "A"
+    ],
+    "password_stored": null,
+    "settings": {
+      "displays": {
+        "z": {
+          "technology": "hdmi"
+        },
+        "a": {
+          "technology": "displayport"
+        }
+      },
+      "profiles": {
+        "Zoo": {
+          "unattended": true,
+          "on": [
+            {
+              "display": "z",
+              "primary": true,
+              "resolution": "1920x1080",
+              "refresh": "60000/1001"
+            }
+          ]
+        },
+        "A": {
+          "on": [
+            {
+              "display": "a",
+              "primary": true,
+              "resolution": "1920x1080",
+              "refresh": "60"
+            }
+          ]
+        }
+      }
+    },
+    "effective_mqtt": null
+  },
+  "write": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "revision": "opaque",
+    "changed": true,
+    "restart_required": true,
+    "warnings": []
+  },
+  "rename": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "revision": "opaque",
+    "profile": "New.Name",
+    "previous_profile": "Zoo",
+    "unattended": true,
+    "restart_required": true,
+    "warnings": []
+  },
+  "allow": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "revision": "opaque",
+    "profile": "New.Name",
+    "unattended": false,
+    "restart_required": true,
+    "warnings": []
+  },
+  "delete": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "revision": "opaque",
+    "deleted_profile": "New.Name",
+    "restart_required": true,
+    "warnings": [
+      "Review comments on removed entries."
+    ]
+  },
+  "protected": {
+    "schema_version": 1,
+    "exit_code": 3,
+    "error": "Confirm the change to MQTT-approved profiles.",
+    "code": "profile_mqtt_enabled"
+  },
+  "conflict": {
+    "schema_version": 1,
+    "exit_code": 3,
+    "error": "The configuration changed. Reload it before saving.",
+    "code": "config_changed"
+  },
+  "password": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "device_id": "gaming-pc",
+    "password_stored": true,
+    "restart_required": true
+  },
+  "displays": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "displays": [
+      {
+        "active": true,
+        "alias": "dp",
+        "connector_instance": 0,
+        "hardware_id": "ABC1234",
+        "hdr": null,
+        "mode": {
+          "refresh": [
+            60000,
+            1001
+          ],
+          "resolution": {
+            "height": 1080,
+            "width": 1920
+          }
+        },
+        "name": "Panel 1",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "primary": true,
+        "technology": "displayport"
+      },
+      {
+        "active": true,
+        "alias": "hdmi",
+        "connector_instance": 1,
+        "hardware_id": "ABC1235",
+        "hdr": null,
+        "mode": {
+          "refresh": [
+            60000,
+            1001
+          ],
+          "resolution": {
+            "height": 1080,
+            "width": 1920
+          }
+        },
+        "name": "Panel 2",
+        "position": {
+          "x": 1920,
+          "y": 0
+        },
+        "primary": false,
+        "technology": "hdmi"
+      }
+    ],
+    "alias_error": null
+  },
+  "unchanged": {
+    "schema_version": 1,
+    "exit_code": 0,
+    "revision": "opaque",
+    "changed": false,
+    "restart_required": false,
+    "warnings": []
+  },
+  "unknown": {
+    "schema_version": 1,
+    "exit_code": 3,
+    "code": "unknown_profile",
+    "error": "Unknown profile."
+  },
+  "exists": {
+    "schema_version": 1,
+    "exit_code": 3,
+    "code": "profile_exists",
+    "error": "Profile already exists."
+  },
+  "malformed": {
+    "schema_version": 1,
+    "exit_code": 3,
+    "code": "invalid_input",
+    "error": "Check the settings request and schema version."
+  },
+  "preview": {
+    "display_order": [
+      "dp",
+      "hdmi"
+    ],
+    "exit_code": 0,
+    "profile_order": [
+      "current",
+      "dp_only",
+      "hdmi_only"
+    ],
+    "revision": null,
+    "schema_version": 1,
+    "settings": {
+      "displays": {
+        "dp": {
+          "hardware_id": "ABC1234",
+          "technology": "displayport"
+        },
+        "hdmi": {
+          "hardware_id": "ABC1235",
+          "technology": "hdmi"
+        }
+      },
+      "profiles": {
+        "current": {
+          "off": [],
+          "on": [
+            {
+              "display": "dp",
+              "position": [
+                0,
+                0
+              ],
+              "primary": true,
+              "refresh": "60000/1001",
+              "resolution": "1920x1080",
+              "timing": {
+                "refresh": "60000/1001",
+                "resolution": "1920x1080",
+                "value": "v1:fixture-0"
+              }
+            },
+            {
+              "display": "hdmi",
+              "position": [
+                1920,
+                0
+              ],
+              "primary": false,
+              "refresh": "60000/1001",
+              "resolution": "1920x1080",
+              "timing": {
+                "refresh": "60000/1001",
+                "resolution": "1920x1080",
+                "value": "v1:fixture-1"
+              }
+            }
+          ],
+          "other_displays": "refuse",
+          "unattended": false
+        },
+        "dp_only": {
+          "off": [
+            "hdmi"
+          ],
+          "on": [
+            {
+              "display": "dp",
+              "position": [
+                0,
+                0
+              ],
+              "primary": true,
+              "refresh": "60000/1001",
+              "resolution": "1920x1080",
+              "timing": {
+                "refresh": "60000/1001",
+                "resolution": "1920x1080",
+                "value": "v1:fixture-0"
+              }
+            }
+          ],
+          "other_displays": "refuse",
+          "unattended": false
+        },
+        "hdmi_only": {
+          "off": [
+            "dp"
+          ],
+          "on": [
+            {
+              "display": "hdmi",
+              "position": [
+                0,
+                0
+              ],
+              "primary": true,
+              "refresh": "60000/1001",
+              "resolution": "1920x1080",
+              "timing": {
+                "refresh": "60000/1001",
+                "resolution": "1920x1080",
+                "value": "v1:fixture-1"
+              }
+            }
+          ],
+          "other_displays": "refuse",
+          "unattended": false
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+# Check the Windows application and Apple Silicon development builds.
+# Slint's Unix tray (ksni) is unused on both. Its Unlicense is not approved.
+[graph]
+targets = [
+    { triple = "x86_64-pc-windows-msvc" },
+    { triple = "aarch64-apple-darwin" },
+]
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Preserve upstream notices when distributing the executable.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# ADR 0007. Keep this approval limited to the reviewed Slint release.
+# The compiler also embeds the MadeWithSlint logos (CC-BY-ND-4.0) and Cosmic icons (CC-BY-SA-4.0).
+# The other entries cover single sources with their own terms (scripts/notices.py, SOURCE_TERMS).
+exceptions = [
+    { crate = "color_quant@1.1.0", allow = ["LicenseRef-NeuQuant"] },
+    { crate = "cursor-icon@1.2.0", allow = ["W3C-20150513"] },
+    { crate = "image@0.25.10", allow = ["IJG"] },
+    { crate = "clipboard-win@5.5.0", allow = ["BSL-1.0"] },
+    { crate = "error-code@3.4.0", allow = ["BSL-1.0"] },
+    { crate = "i-slint-backend-selector@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-backend-winit@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-common@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-compiler@1.19.1", allow = ["CC-BY-ND-4.0", "CC-BY-SA-4.0", "LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-core@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-core-macros@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "i-slint-renderer-software@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "libm@0.2.16", allow = ["SunPro"] },
+    { crate = "slint@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "slint-interpreter@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "slint-macros@1.19.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
+    { crate = "winit@0.30.13", allow = ["W3C-20150513"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

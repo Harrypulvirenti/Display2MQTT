@@ -1,0 +1,12 @@
+// Each window has its own global. Set the four Windows colours before enabling contrast.
+export global Theme {
+    in property <bool> contrast;
+    in property <color> window-bg;
+    in property <color> window-text;
+    in property <color> highlight;
+    in property <color> highlight-text;
+    public pure function surface(normal: color) -> color { return contrast ? window-bg : normal; }
+    public pure function foreground(normal: color) -> color { return contrast ? window-text : normal; }
+    public pure function selected(normal: color) -> color { return contrast ? highlight : normal; }
+    public pure function on-selected(normal: color) -> color { return contrast ? highlight-text : normal; }
+}

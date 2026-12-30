@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "request_id": "a1b2",
+  "action": "apply",
+  "success": true,
+  "changed": true,
+  "requested_profile": "gaming",
+  "actual_profile": "gaming",
+  "duration_ms": 223,
+  "error": null,
+  "ts": 1767225600223
+}
