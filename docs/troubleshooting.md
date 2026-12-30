@@ -12,6 +12,18 @@
 | Recovery was incomplete. Check your cables and try Turn all displays on. | The previous layout could not be restored fully. | Follow [recovery](recovery.md). |
 | Use the Windows desktop on this PC and try again. | You may be using Remote Desktop. | Sign in at the PC and try there. |
 | Settings changed elsewhere. Reload and review your changes. | Another save changed the settings. | Choose **Reload** and review your edits again. |
+| Cannot read or save the settings file. Check that you can open and change it. | The window can show this for a busy file or a permissions problem. | Close any editor using the file and try again. If it persists, check write access and whether the file is read-only. |
+
+The command line can report “Settings not saved. Windows refused to replace the file.
+Close any program using it, check your permissions and try again.” A program reading
+the file or insufficient access to the settings folder can cause this refusal.
+
+If the command cannot confirm whether the settings were saved, check the settings before
+saving again. Keep any staging file until you have compared the versions.
+
+If the command reports an existing staging file, wait for any active save to finish.
+If the file remains, [keep both versions and review them](cli.md#start-with-the-current-layout)
+before saving again.
 
 ## Home Assistant
 

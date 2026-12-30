@@ -90,9 +90,23 @@ rules. The program checks that the file is unchanged just before it replaces it.
 the instant after that check can still be overwritten. When a backup is made, it holds the version from before that edit.
 
 A writer reserves `<file>.display2mqtt.tmp` in the same directory and publishes a complete file.
-Initial creation requires hard-link support. After an interruption, a staging file can prevent
-another write. Check for an active writer before moving anything aside. If the Windows rename
-fails, the original stays at its path and the new settings remain in the staging file.
+Initial creation requires hard-link support. A second writer that finds a staging file stops immediately.
+
+If Windows denies replacement because of access, sharing or locking, the writer waits up to
+about two seconds, checking the original contents and access rules before each new attempt.
+A read-only file is refused immediately. If contention persists and the original is still
+unchanged, the writer removes its own staging file and reports “Settings not saved. Windows
+refused to replace the file. Close any program using it, check your permissions and try again.”
+
+If Windows reports an error but the destination contains the exact new settings and the staging
+file is gone, the save succeeded with a permissions warning. If the writer cannot confirm either
+that result or that the original is unchanged, it leaves any files in place and reports that it
+could not confirm whether the settings were saved. Check the settings before saving again.
+
+After an interruption, or if the writer cannot confirm the original is unchanged or safely
+remove its stage, a staging file can prevent another write. Check for an active writer
+before moving it aside. Keep both versions and review any independent edits before saving again.
+
 If Windows cannot verify the permissions after publication, the settings are saved. Keep the
 returned revision and check the file permissions. Do not repeat the write.
 

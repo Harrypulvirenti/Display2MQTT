@@ -101,7 +101,7 @@ fn three_config_writes_in_private_folder() {
 
 #[cfg(windows)]
 #[test]
-fn refused_config_write_names_both_files() {
+fn refused_config_write_allows_same_revision_again() {
     use std::os::windows::fs::OpenOptionsExt;
     let c = Case::new();
     fs::write(c.config(), FILE).unwrap();
@@ -113,15 +113,16 @@ fn refused_config_write_names_both_files() {
         .share_mode(1) // FILE_SHARE_READ only
         .open(c.config())
         .unwrap();
-    let result = c.edit("config write", req, 3);
+    let result = c.edit("config write", req.clone(), 3);
     drop(reader);
     assert_eq!(result["code"], "config_io");
-    let message = result["error"].as_str().unwrap();
-    let stage = c.config().with_extension("toml.display2mqtt.tmp");
-    assert!(message.contains(&format!("{}.", c.config().display())));
-    assert!(message.contains(&format!("{}.", stage.display())));
+    assert_eq!(result["error"], "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again.");
+    assert!(!c.config().with_extension("toml.display2mqtt.tmp").try_exists().unwrap());
     assert_eq!(c.text(), FILE);
-    assert_eq!(fs::read_to_string(stage).unwrap(), FILE.replace("60000/1001", "75"));
+    assert_eq!(fs::read_to_string(c.config().with_extension("toml.bak")).unwrap(), FILE);
+    assert!(!c.config().with_extension("toml.bak.1").exists());
+    c.edit("config write", req, 0);
+    assert_eq!(c.text(), FILE.replace("60000/1001", "75"));
 }
 
 #[test]

@@ -697,6 +697,237 @@ fn unsupported_settings_explain_how_to_keep_access_private() {
     }
 }
 
+#[cfg(any(windows, test))]
+fn replacement_pause(
+    refusal: &io::Error,
+    elapsed: std::time::Duration,
+) -> Option<std::time::Duration> {
+    use std::time::Duration;
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+    // A synthetic PermissionDenied (e.g. read-only) has no Windows code.
+    if !matches!(refusal.raw_os_error(), Some(5 | 32 | 33)) {
+        return None;
+    }
+    let remaining = Duration::from_secs(2).saturating_sub(elapsed);
+    // Zero means contention exhausted the budget. Other errors return None.
+    Some(remaining.min(Duration::from_millis(25)))
+}
+
+#[test]
+fn replacement_wait_is_short_and_only_for_windows_contention() {
+    use std::time::Duration;
+    for code in [5, 32, 33] {
+        let refusal = io::Error::from_raw_os_error(code);
+        assert_eq!(
+            replacement_pause(&refusal, Duration::ZERO),
+            Some(Duration::from_millis(25))
+        );
+        assert_eq!(
+            replacement_pause(&refusal, Duration::from_millis(1999)),
+            Some(Duration::from_millis(1))
+        );
+        assert_eq!(
+            replacement_pause(&refusal, Duration::from_secs(2)),
+            Some(Duration::ZERO)
+        );
+    }
+    for code in [2, 3, 80, 112, 183] {
+        assert_eq!(
+            replacement_pause(&io::Error::from_raw_os_error(code), Duration::ZERO),
+            None
+        );
+    }
+    assert_eq!(
+        replacement_pause(&io::ErrorKind::PermissionDenied.into(), Duration::ZERO),
+        None
+    );
+}
+
+#[cfg(any(windows, test))]
+fn replace_staged(
+    path: &Path,
+    tmp: &Path,
+    old: &[u8],
+    metadata: &fs::Metadata,
+    candidate: &[u8],
+    mut replace: impl FnMut() -> io::Result<bool>,
+) -> Result<bool, Problem> {
+    let start = std::time::Instant::now();
+    loop {
+        // The Windows helper checks owner and access rules on each call.
+        // Both Ok variants mean the rename happened. Never touch tmp again.
+        let refusal = match replace() {
+            Ok(verified) => return Ok(verified),
+            Err(e) => e,
+        };
+        #[cfg(feature = "sim")]
+        if std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() == Ok("trace-replacement") {
+            diagnostic(&format!(
+                "replace_config refused: {:?}",
+                refusal.raw_os_error()
+            ));
+        }
+        let pause = replacement_pause(&refusal, start.elapsed());
+        if let Some(wait) = pause
+            && !wait.is_zero()
+        {
+            std::thread::sleep(wait);
+        }
+
+        // Even a non-retryable error can arrive after the rename took effect.
+        let uncertain = || {
+            error(
+                3,
+                format!(
+                    "Could not confirm whether the settings were saved. Check them before saving again. Keep {} and any staging file at {}.",
+                    path.display(),
+                    tmp.display()
+                ),
+            )
+        };
+        let current = check_destination(path)
+            .ok()
+            .flatten()
+            .ok_or_else(uncertain)?;
+        let contents = fs::read(path).map_err(|_| uncertain())?;
+        let stage = check_destination(tmp);
+        if contents == candidate && matches!(stage, Ok(None)) {
+            return Ok(false);
+        }
+        // Exact bytes include everything covered by the settings revision.
+        if current.permissions() != metadata.permissions() || contents != old {
+            return Err(uncertain());
+        }
+        let retained = || {
+            error(
+                3,
+                format!(
+                    "Settings not saved ({:?}). Check the original at {} and the staging file at {} before retrying.",
+                    refusal.kind(),
+                    path.display(),
+                    tmp.display()
+                ),
+            )
+        };
+        let pause = pause.ok_or_else(retained)?;
+        if !stage.is_ok_and(|m| m.is_some_and(|m| m.is_file()))
+            || !fs::read(tmp).is_ok_and(|bytes| bytes == candidate)
+        {
+            return Err(retained());
+        }
+        if pause.is_zero() {
+            // CREATE_NEW excludes other app writers while our stage exists.
+            // A manual swap between the final check and removal can still race us.
+            fs::remove_file(tmp).map_err(|_| retained())?;
+            return Err(error(
+                3,
+                "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again.",
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+fn replacement_fixture(name: &str) -> (PathBuf, PathBuf, fs::Metadata) {
+    let dir = std::env::current_exe()
+        .unwrap()
+        .with_extension(format!("{name}-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("config");
+    let tmp = dir.join("stage");
+    fs::write(&path, "original").unwrap();
+    fs::write(&tmp, "ours").unwrap();
+    let meta = fs::metadata(&path).unwrap();
+    (path, tmp, meta)
+}
+
+#[test]
+fn replacement_error_after_rename_is_saved_but_unverified() {
+    let (path, tmp, meta) = replacement_fixture("renamed");
+    let result = replace_staged(&path, &tmp, b"original", &meta, b"ours", || {
+        fs::rename(&tmp, &path).unwrap();
+        Err(io::Error::other("late error"))
+    });
+    assert_eq!(fs::read(&path).unwrap(), b"ours");
+    assert!(!tmp.try_exists().unwrap());
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir(path.parent().unwrap()).unwrap();
+    assert_eq!(result.map_err(|e| e.1), Ok(false));
+}
+
+#[test]
+fn replacement_error_with_unreadable_destination_is_uncertain() {
+    let (path, tmp, meta) = replacement_fixture("unreadable");
+    let moved = path.with_extension("moved");
+    let failure = replace_staged(&path, &tmp, b"original", &meta, b"ours", || {
+        // A directory makes reading fail even under a privileged test account.
+        fs::rename(&path, &moved).unwrap();
+        fs::create_dir(&path).unwrap();
+        Err(io::Error::from_raw_os_error(5))
+    })
+    .unwrap_err();
+    assert_eq!(fs::read(&tmp).unwrap(), b"ours");
+    assert_eq!(fs::read(&moved).unwrap(), b"original");
+    fs::remove_file(moved).unwrap();
+    fs::remove_file(&tmp).unwrap();
+    fs::remove_dir(&path).unwrap();
+    fs::remove_dir(path.parent().unwrap()).unwrap();
+    assert!(
+        failure
+            .1
+            .contains("Could not confirm whether the settings were saved"),
+        "{}",
+        failure.1
+    );
+    assert!(failure.1.contains("Check them before saving again"));
+    assert!(!failure.1.contains("Settings not saved"));
+}
+
+#[test]
+fn refused_replacement_only_discards_its_unchanged_candidate() {
+    let (path, tmp, meta) = replacement_fixture("save");
+    let attempt = |replace: &mut dyn FnMut() -> io::Result<bool>| {
+        replace_staged(&path, &tmp, b"original", &meta, b"ours", replace)
+    };
+    let mut refused = || Err(io::Error::from_raw_os_error(5));
+    let failure = attempt(&mut || {
+        assert_eq!(fs::read(&tmp).unwrap(), b"ours");
+        fs::write(&tmp, "other").unwrap();
+        refused()
+    })
+    .unwrap_err();
+    assert!(failure.1.contains(&*tmp.to_string_lossy()));
+    assert_eq!(fs::read(&tmp).unwrap(), b"other");
+    fs::write(&tmp, "ours").unwrap();
+    let failure = attempt(&mut || Err(io::Error::other("access rules changed"))).unwrap_err();
+    assert!(failure.1.contains(&*tmp.to_string_lossy()));
+    assert_eq!(fs::read(&tmp).unwrap(), b"ours");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Even with matching bytes, a reader can deny deletion of the stage.
+        let reader = fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(&tmp)
+            .unwrap();
+        let failure = attempt(&mut refused).unwrap_err();
+        drop(reader);
+        assert!(failure.1.contains(&*path.to_string_lossy()));
+        assert!(failure.1.contains(&*tmp.to_string_lossy()));
+        assert_eq!(fs::read(&tmp).unwrap(), b"ours");
+    }
+    let failure = attempt(&mut refused).unwrap_err();
+    assert_eq!(
+        failure.1,
+        "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again."
+    );
+    assert!(!tmp.try_exists().unwrap());
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir(path.parent().unwrap()).unwrap();
+}
+
 fn publish(
     path: &Path,
     original: Option<&str>,
@@ -704,6 +935,13 @@ fn publish(
     bytes: &[u8],
     save_backup: bool,
 ) -> Result<bool, Problem> {
+    #[cfg(windows)]
+    if meta.is_some_and(|m| m.permissions().readonly()) {
+        return Err(error(
+            3,
+            "Settings not saved. The configuration is read-only.",
+        ));
+    }
     let parent = path
         .parent()
         .ok_or_else(|| error(3, "Invalid config path"))?;
@@ -746,11 +984,8 @@ fn publish(
             #[cfg(windows)]
             {
                 replacing = true;
-                display2mqtt_windows::replace_config(path, &tmp).map_err(|e| {
-                    error(3, format!(
-                        "Settings not saved ({:?}). The original remains at {}. The new settings remain at {}.",
-                        e.kind(), path.display(), tmp.display()
-                    ))
+                replace_staged(path, &tmp, old.as_bytes(), metadata, bytes, || {
+                    display2mqtt_windows::replace_config(path, &tmp)
                 })
             }
             #[cfg(not(windows))]
