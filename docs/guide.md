@@ -83,6 +83,12 @@ Open Display2MQTT and choose **Displays** → **Manage profiles**.
 
 ## Connect Home Assistant
 
+For layout buttons and replies from the PC, start with the
+[Display2MQTT integration](home-assistant.md). The connection steps below
+apply to both methods. The [connection check](#check-the-connection) describes
+MQTT discovery alone. Leave **Show this PC in Home Assistant** off when
+using the separate integration.
+
 An MQTT broker passes messages between your PC and Home Assistant.
 On Home Assistant OS, look for the Mosquitto Broker app (formerly an add-on)
 when setting up the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/).
@@ -93,7 +99,9 @@ separate sign-in for this PC ready. Ask whoever manages the broker if unsure.
 1. If you skipped this step earlier, open **Displays** → **Connect Home Assistant**.
    For an existing connection, follow [Change a connection](tray.md#change-a-connection).
 2. Enter the **Broker address** your PC can reach and the **Port**.
-   Keep **Encrypt connection** on. The broker must support encryption.
+   **Encrypt connection** starts on. For a broker without a certificate,
+   read [the connection choices](home-assistant.md#choose-how-the-pc-connects)
+   before entering your password.
 3. Check **Device name**. Give each PC a different name, such as `desk-pc`.
    Enter **User name**, choose **Add password**, then type your password.
 4. Choose **Test connection**. This checks sign-in and listening for commands.

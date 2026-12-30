@@ -1,0 +1,147 @@
+{
+  "config": {
+    "flow_title": "{pc}",
+    "step": {
+      "user": {
+        "title": "Collega un PC",
+        "data": {
+          "device_id": "ID dispositivo",
+          "topic_prefix": "Prefisso degli argomenti"
+        }
+      },
+      "confirm": {
+        "title": "Aggiungere {pc}?",
+        "description": "Accendi il PC e disattiva prima “Show this PC in Home Assistant” in Display2MQTT. Vedrai subito tutte le disposizioni già autorizzate sul PC."
+      }
+    },
+    "error": {
+      "invalid": "Verifica l’ID dispositivo e il prefisso degli argomenti."
+    },
+    "abort": {
+      "already_configured": "Questo PC è già configurato.",
+      "invalid": "Annuncio del PC non valido.",
+      "offline": "Il PC non risponde. Verifica l’ID dispositivo, l’alimentazione e la connessione MQTT.",
+      "mqtt": "Configura prima MQTT.",
+      "schema": "Versione del messaggio non supportata. Verifica gli aggiornamenti su entrambi i dispositivi.",
+      "update": "Aggiorna prima Display2MQTT sul PC.",
+      "discovery": "Disattiva prima “Show this PC in Home Assistant” in Display2MQTT."
+    },
+    "create_entry": {
+      "no_layouts": "Autorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Scegli le disposizioni",
+        "data": {
+          "profiles": "Disposizioni autorizzate sul PC"
+        }
+      },
+      "name": {
+        "title": "Nome per {profile}",
+        "data": {
+          "name": "Nome da mostrare"
+        }
+      }
+    },
+    "abort": {
+      "offline": "Attendi l’elenco delle disposizioni dal PC."
+    },
+    "error": {
+      "invalid": "Scegli un nome visibile fino a 128 caratteri. Unknown e unavailable sono riservati.",
+      "duplicate": "Scegli un nome diverso. Un’altra disposizione usa già questo nome."
+    }
+  },
+  "entity": {
+    "select": {
+      "layout": {
+        "name": "Disposizione"
+      }
+    },
+    "button": {
+      "restore": {
+        "name": "Ripristina"
+      }
+    },
+    "sensor": {
+      "last_error": {
+        "name": "Ultimo errore"
+      }
+    }
+  },
+  "issues": {
+    "discovery": {
+      "title": "Due modi per controllare {pc}",
+      "description": "Disattiva “Show this PC in Home Assistant” in Display2MQTT su {pc} per rimuovere i comandi duplicati."
+    }
+  },
+  "exceptions": {
+    "unavailable": {
+      "message": "Il PC o la disposizione non è disponibile."
+    },
+    "timeout": {
+      "message": "Nessuna risposta dal PC. Verifica la disposizione attuale prima di riprovare."
+    },
+    "disconnected": {
+      "message": "Connessione interrotta. Verifica la disposizione attuale."
+    },
+    "invalid_command": {
+      "message": "Il PC ha rifiutato il formato del comando ({code})."
+    },
+    "payload_too_large": {
+      "message": "Il comando è troppo grande ({code})."
+    },
+    "retained_command": {
+      "message": "Il PC ha rifiutato un comando memorizzato ({code})."
+    },
+    "stale": {
+      "message": "Il comando è scaduto. Verifica gli orologi ({code})."
+    },
+    "unknown_profile": {
+      "message": "La disposizione non è disponibile sul PC ({code})."
+    },
+    "profile_not_allowed": {
+      "message": "Autorizza prima la disposizione sul PC ({code})."
+    },
+    "action_not_allowed": {
+      "message": "Questa azione è disattivata sul PC ({code})."
+    },
+    "superseded": {
+      "message": "Una nuova richiesta ha sostituito questa ({code})."
+    },
+    "cancelled": {
+      "message": "Il PC si è fermato o disconnesso prima della modifica ({code})."
+    },
+    "display_missing": {
+      "message": "Verifica il cavo e l’alimentazione dello schermo mancante ({code})."
+    },
+    "display_ambiguous": {
+      "message": "Diversi schermi corrispondono alla configurazione ({code})."
+    },
+    "unexpected_display": {
+      "message": "È attivo un altro schermo. Verifica la disposizione sul PC ({code})."
+    },
+    "session_unavailable": {
+      "message": "Accedi direttamente al PC ({code})."
+    },
+    "validation_failed": {
+      "message": "Windows ha rifiutato la disposizione. Nessuna modifica ({code})."
+    },
+    "rolled_back": {
+      "message": "Modifica non riuscita. Il PC ha ripristinato la disposizione precedente ({code})."
+    },
+    "recovery_failed": {
+      "message": "Modifica e ripristino non riusciti. Verifica il PC ({code})."
+    },
+    "busy": {
+      "message": "PC occupato. Verifica se è in corso una prova ({code})."
+    },
+    "internal": {
+      "message": "Verifica l’errore in Display2MQTT sul PC ({code})."
+    },
+    "layout_mismatch": {
+      "message": "Il PC ha segnalato un esito positivo senza confermare la disposizione richiesta. Verifica gli schermi."
+    }
+  }
+}
