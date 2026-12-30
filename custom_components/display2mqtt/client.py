@@ -37,6 +37,7 @@ class PC:
         self.pending = {}
         self.listeners = set()
         self.invalid = set()
+        self.received = set()
         self.cleanup = ExitStack()
         self.closed = False
         self.subscribed = False
@@ -69,6 +70,7 @@ class PC:
     @callback
     def connection(self, connected):
         if not connected:
+            self.received.clear()
             self.online = self.subscribed = False
             self.choices = {}
             self.approved = set()
@@ -91,6 +93,9 @@ class PC:
         if self.closed:
             return
         topic = message.topic.rsplit("/", 1)[1]
+        # A retained replay can seed a subscription but never replace a newer value.
+        if message.retain and (topic == "result" or topic in self.received):
+            return
         try:
             if topic == "availability":
                 self.online = {b"online": True, b"offline": False}[message.payload]
@@ -110,15 +115,18 @@ class PC:
                     self.displays = messages.displays(data, self.device)
                     self.profile = data["profile"]
                 elif topic == "result":
-                    if message.retain:
-                        return
                     error = messages.result_error(data)
                     pending = self.pending.get(data["request_id"])
                     if not pending:
                         return
                     action, profile, reply, _ = pending
-                    if (data["action"] != action or data["requested_profile"] != profile
-                            or reply.done()):
+                    if reply.done():
+                        return
+                    # Rejections can omit either identity by reporting null.
+                    if data["action"] != action and (data["success"] or data["action"] is not None):
+                        return
+                    if data["requested_profile"] != profile and (
+                            data["success"] or data["requested_profile"] is not None):
                         return
                     reply.set_result(error)
         except (KeyError, ValueError, TypeError, RecursionError):
@@ -128,6 +136,7 @@ class PC:
             return
         self.invalid.discard(topic)
         if topic != "result":
+            self.received.add(topic)
             self.notify()
 
     async def command(self, action, profile=None):
@@ -151,5 +160,7 @@ class PC:
             raise failure(reason) from exc
         finally:
             self.pending.pop(request, None)
+        if error == "layout_mismatch":
+            raise failure(error)
         if error:
             raise failure(error, code=error)

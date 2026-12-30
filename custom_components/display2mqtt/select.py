@@ -19,7 +19,9 @@ class Layout(PCEntity, SelectEntity):
 
     @property
     def current_option(self):
-        return self.pc.layouts.get(self.pc.profile)
+        if self.pc.profile in self.pc.approved:
+            return self.pc.layouts[self.pc.profile]
+        return None
 
     async def async_select_option(self, option):
         if (profile := self.pc.choices.get(option)) is None:

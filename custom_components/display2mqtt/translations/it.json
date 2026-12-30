@@ -11,7 +11,7 @@
       },
       "confirm": {
         "title": "Aggiungere {pc}?",
-        "description": "Accendi il PC e disattiva prima “Show this PC in Home Assistant” in Display2MQTT. Dopo la configurazione, scegli Configura per selezionare le disposizioni."
+        "description": "Accendi il PC e disattiva prima “Show this PC in Home Assistant” in Display2MQTT. Vedrai subito tutte le disposizioni già autorizzate sul PC."
       }
     },
     "error": {
@@ -25,6 +25,9 @@
       "schema": "Versione del messaggio non supportata. Verifica gli aggiornamenti su entrambi i dispositivi.",
       "update": "Aggiorna prima Display2MQTT sul PC.",
       "discovery": "Disattiva prima “Show this PC in Home Assistant” in Display2MQTT."
+    },
+    "create_entry": {
+      "no_layouts": "Autorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla."
     }
   },
   "options": {
@@ -136,6 +139,9 @@
     },
     "internal": {
       "message": "Verifica l’errore in Display2MQTT sul PC ({code})."
+    },
+    "layout_mismatch": {
+      "message": "Il PC ha segnalato un esito positivo senza confermare la disposizione richiesta. Verifica gli schermi."
     }
   }
 }

@@ -11,7 +11,7 @@
       },
       "confirm": {
         "title": "Add {pc}?",
-        "description": "Turn on the PC and disable “Show this PC in Home Assistant” in Display2MQTT first. After setup, choose Configure to select layouts."
+        "description": "Turn on the PC and disable “Show this PC in Home Assistant” in Display2MQTT first. All layouts currently allowed on the PC will appear automatically."
       }
     },
     "error": {
@@ -25,6 +25,9 @@
       "schema": "Unsupported message version. Check for updates on both sides.",
       "update": "Update Display2MQTT on the PC first.",
       "discovery": "Turn off “Show this PC in Home Assistant” in Display2MQTT first."
+    },
+    "create_entry": {
+      "no_layouts": "Allow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it."
     }
   },
   "options": {
@@ -136,6 +139,9 @@
     },
     "internal": {
       "message": "Check Display2MQTT on the PC for an error ({code})."
+    },
+    "layout_mismatch": {
+      "message": "The PC reported success but did not confirm the requested layout. Check the displays."
     }
   }
 }

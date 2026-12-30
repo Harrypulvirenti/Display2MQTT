@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 from homeassistant.components import mqtt
-from homeassistant.components.automation.config import async_validate_config_item
+from homeassistant.components.script.config import async_validate_config_item
 from homeassistant.components.mqtt.const import MQTT_PROCESSED_SUBSCRIPTIONS
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
@@ -44,7 +44,7 @@ def send(hass, topic, data, retain=False):
 
 def result(command, error=None):
     return dict(schema_version=1, request_id=command["request_id"], action=command["action"],
-                requested_profile=command.get("profile"), actual_profile="A-B",
+                requested_profile=command.get("profile"), actual_profile=command.get("profile", "A-B"),
                 success=error is None, changed=False, duration_ms=10, ts=1767225600223,
                 error={"code": error, "message": "synthetic"} if error else None)
 
@@ -191,7 +191,7 @@ async def test_options(hass, pc):
 @pytest.mark.parametrize(("availability", "updates", "reason"), [
     ("offline", {}, "offline"), ("online", {"schema_version": 2}, "schema"),
     ("online", {"profiles": None}, "update"), ("online", {"discovery": True}, "discovery"),
-    ("online", {}, None)])
+    ("online", {"profiles": []}, None), ("online", {}, None)])
 async def test_setup(hass, mqtt_mock, availability, updates, reason):
     flow = hass.config_entries.flow
     if reason:
@@ -218,7 +218,21 @@ async def test_setup(hass, mqtt_mock, availability, updates, reason):
     if reason:
         assert completed["reason"] == reason
     else:
-        assert completed["result"].unique_id == BASE
+        entry = completed["result"]
+        assert entry.unique_id == BASE
+        initial = updates.get("profiles", DIAG["profiles"])
+        if not initial:
+            assert completed["description"] == "no_layouts"
+            for language in ("en", "it"):
+                path = Path(f"custom_components/display2mqtt/translations/{language}.json")
+                assert "Display2MQTT" in json.loads(path.read_text())["config"]["create_entry"]["no_layouts"]
+        assert entry.options["layouts"] == {p: p for p in initial}
+        await hass.async_block_till_done()
+        send(hass, "availability", "online")
+        send(hass, "diagnostics", dict(DIAG, profiles=initial + ["Later"]))
+        await hass.async_block_till_done()
+        assert hass.states.get("select.desk_layout").attributes["options"] == initial
+        assert hass.states.get("button.desk_later") is None
 
 
 @pytest.fixture(autouse=True)
@@ -319,7 +333,126 @@ async def test_invalid_result(hass, pc):
             await pc.runtime_data.command("apply", "A-B")
 
 
+@pytest.mark.parametrize("actual", ["A B", None])
+async def test_contradictory_success(hass, pc, actual):
+    async def reply(_, topic, payload, **kwargs):
+        send(hass, "result", dict(result(json.loads(payload)), actual_profile=actual))
+
+    with patch.object(mqtt, "async_publish", reply):
+        with pytest.raises(HomeAssistantError, match="requested layout"):
+            await pc.runtime_data.command("apply", "A-B")
+
+
+@pytest.mark.parametrize("missing", ["action", "requested_profile", "both"])
+async def test_nullable_rejection(hass, pc, missing):
+    async def reply(_, topic, payload, **kwargs):
+        cmd = json.loads(payload)
+        absent = {field: None for field in ("action", "requested_profile")
+                  if missing in (field, "both")}
+        send(hass, "result", result(cmd) | absent)
+        send(hass, "result", dict(result(cmd, "stale"), action="restore"))
+        send(hass, "result", dict(result(cmd, "busy"), requested_profile="A B"))
+        send(hass, "result", result(cmd, "invalid_command") | absent)
+
+    with (patch.object(mqtt, "async_publish", reply),
+          patch("custom_components.display2mqtt.client.TIMEOUT", .2)):
+        with pytest.raises(HomeAssistantError, match="invalid_command"):
+            await pc.runtime_data.command("apply", "A-B")
+
+
+async def test_withdrawn_current(hass, pc):
+    from custom_components.display2mqtt.select import Layout
+
+    send(hass, "diagnostics", dict(DIAG, profiles=["A B"]))
+    await hass.async_block_till_done()
+    layout = Layout(pc.runtime_data, "layout")
+    assert layout.current_option is None
+    with patch.object(pc.runtime_data, "command") as command:
+        await layout.async_next(True)
+        command.assert_awaited_once_with("apply", "A B")
+
+
+@pytest.mark.parametrize(("topic", "old"), [
+    ("state", dict(STATE, profile="A B", ts=STATE["ts"] + 1)),
+    ("diagnostics", dict(DIAG, profiles=[], ts=DIAG["ts"] + 1)),
+    ("availability", "offline"),
+])
+async def test_late_retained(hass, pc, topic, old):
+    send(hass, topic, old, retain=True)
+    await hass.async_block_till_done()
+    assert hass.states.is_state("select.desk_layout", "Work")
+
+
+async def test_display_retirement(hass, pc, entity_registry):
+    sensor = "binary_sensor.desk_dp"
+    async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, False)
+    await hass.async_block_till_done()
+    assert hass.states.is_state(sensor, "unavailable")
+    assert entity_registry.async_get(sensor)
+    async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, True)
+    send(hass, "availability", "online", retain=True)
+    send(hass, "diagnostics", DIAG, retain=True)
+    send(hass, "state", dict(STATE, displays=[], primary_display=None, profile=None,
+                             unknown_active_displays=1), retain=True)
+    await hass.async_block_till_done()
+    assert hass.states.is_state("select.desk_layout", "unknown")
+    assert hass.states.get(sensor) is None
+    assert entity_registry.async_get(sensor) is None
+    send(hass, "state", STATE)
+    await hass.async_block_till_done()
+    assert hass.states.is_state(sensor, "on")
+
+    extra = dict(STATE["displays"][0], id="hdmi", primary=False)
+    send(hass, "state", dict(STATE, active_display_count=2, displays=STATE["displays"] + [extra]))
+    send(hass, "state", STATE)
+    await hass.async_block_till_done()
+    assert entity_registry.async_get("binary_sensor.desk_hdmi") is None
+
+
+async def test_profile_whitespace(hass, pc):
+    name = "Desk\u00a0PC"
+    send(hass, "diagnostics", dict(DIAG, profiles=[name]))
+    send(hass, "state", dict(STATE, profile=name))
+    await hass.async_block_till_done()
+    assert pc.runtime_data.profile == name
+    flow = hass.config_entries.options
+    step = await flow.async_init(pc.entry_id)
+    await flow.async_configure(step["flow_id"], {"profiles": [name]})
+    await flow.async_configure(step["flow_id"], {"name": name})
+    assert pc.options["layouts"][name] == name
+    await hass.async_block_till_done()
+
+
 async def test_kvm_example(hass):
     guide = Path("docs/home-assistant.md").read_text()
-    example = guide.split("## Follow a KVM switch")[1].split("```yaml")[1].split("```")[0]
-    assert await async_validate_config_item(hass, "automation", yaml.safe_load(example))
+    section = guide.split("## Using MQTT discovery alone")[0]
+    examples = [yaml.safe_load(block.split("```")[0]) for block in section.split("```yaml")[1:]]
+    scripts = [example for example in examples if "sequence" in example]
+    assert len(scripts) == 2
+    away, back = [s["sequence"] for s in scripts]
+    assert away[0]["action"] == "select.select_option" and away[0]["data"]["option"] == "Laptop"
+    assert "Laptop" in away[1]["wait_template"] and not away[1]["continue_on_timeout"]
+    assert away[2]["action"] == "button.press" and away[2]["target"]["entity_id"] == "button.desk_kvm"
+    assert back[0]["action"] == "button.press" and back[0]["target"]["entity_id"] == "button.desk_direct"
+    assert "Direct" in back[1]["wait_template"] and not back[1]["continue_on_timeout"]
+    assert back[2]["action"] == "select.select_option" and back[2]["data"]["option"] == "Desktop"
+    for script in scripts:
+        assert await async_validate_config_item(hass, "switch_pc", script)
+
+
+def test_mosquitto_guide():
+    guide = " ".join(Path("docs/home-assistant.md").read_text().split())
+    assert "long, unique password" in guide and "logins" in guide
+    assert guide.index("every other login") < guide.index("acl_file")
+    assert "anyone with a login" in guide and "still open" in guide
+    assert "To go back" in guide
+    acl = Path("docs/mqtt.md").read_text().split("Recommended broker access list")[1]
+    rules = acl.split("```text")[1].split("```")[0]
+    assert " ".join(rules.split()) in guide
+
+
+def test_confirmation_needs_no_options():
+    translations = Path("custom_components/display2mqtt/translations")
+    for language, instruction in [("en", "Configure"), ("it", "Configura")]:
+        config = json.loads((translations / f"{language}.json").read_text())["config"]
+        assert instruction not in config["step"]["confirm"]["description"]

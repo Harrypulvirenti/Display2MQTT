@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 
 MAX_BYTES = 1024 * 1024
 ERRORS = set("""
@@ -13,8 +14,10 @@ rolled_back recovery_failed busy internal
 
 
 def profile(value):
-    return (isinstance(value, str) and value.isprintable() and value.strip() == value
-            and 0 < len(value.encode()) <= 64)
+    # Match ProfileName in the Windows configuration. Interior spaces may be non-ASCII.
+    return (isinstance(value, str) and value.strip() == value
+            and 0 < len(value.encode()) <= 64
+            and all(unicodedata.category(c) != "Cc" for c in value))
 
 
 def unique_fields(pairs):
@@ -80,6 +83,8 @@ def result_error(data):
             or (data["actual_profile"] is not None and not profile(data["actual_profile"]))):
         raise ValueError
     if data["success"] and data["error"] is None:
+        if data["action"] == "apply" and data["actual_profile"] != data["requested_profile"]:
+            return "layout_mismatch"
         return None
     if (not data["success"] and data["error"]["code"] in ERRORS
             and isinstance(data["error"]["message"], str)):

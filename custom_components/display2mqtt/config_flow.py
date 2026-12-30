@@ -35,7 +35,7 @@ def problem(data):
 async def check_pc(hass, base):
     """Retained data can outlive a PC or a change of device ID. Ask for status."""
     if not await mqtt.async_wait_for_mqtt_client(hass):
-        return "mqtt"
+        return "mqtt", []
     pc = PC(hass, base, {})
     ready = asyncio.Event()
     error = None
@@ -58,11 +58,13 @@ async def check_pc(hass, base):
             await pc.subscribe(inspect)
             await ready.wait()
             if error or not pc.online:
-                return error or "offline"
+                return error or "offline", []
             await pc.command("status")
-            return problem(pc.diagnostic) if pc.diagnostic else "offline"
+            if not pc.diagnostic:
+                return "offline", []
+            return problem(pc.diagnostic), pc.diagnostic["profiles"]
     except (TimeoutError, HomeAssistantError):
-        return "offline"
+        return "offline", []
     finally:
         pc.close()
 
@@ -103,10 +105,15 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self.async_show_form(step_id="confirm", data_schema=probatio.Schema({}),
                                         description_placeholders={"pc": self.base})
-        if reason := await check_pc(self.hass, self.base):
+        reason, profiles = await check_pc(self.hass, self.base)
+        if reason:
             return self.async_abort(reason=reason)
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(title=self.base.rsplit("/", 1)[1], data={"base": self.base})
+        return self.async_create_entry(
+            title=self.base.rsplit("/", 1)[1], data={"base": self.base},
+            options={"layouts": {name: name for name in profiles}},
+            description=None if profiles else "no_layouts",
+        )
 
     @staticmethod
     @callback
@@ -138,8 +145,8 @@ class LayoutOptions(OptionsFlowWithReload):
         if user_input is not None:
             profile = self.remaining[0]
             label = user_input.get("name", "").strip() or profile
-            if (not label.isprintable() or len(label) > 128
-                    or normalized(label) in {"unknown", "unavailable", ""}):
+            if label != profile and (not label.isprintable() or len(label) > 128
+                                     or normalized(label) in {"unknown", "unavailable", ""}):
                 errors["name"] = "invalid"
             elif any(normalized(label) == normalized(n) for n in self.layouts.values()):
                 errors["name"] = "duplicate"
