@@ -431,6 +431,7 @@ impl<'a> Agent<'a> {
     }
     fn send_diagnostics(&self, w: &mut Wire, ack: Ack) -> Result<()> {
         let d = Diagnostics::new(
+            self.config,
             env!("CARGO_PKG_VERSION"),
             self.session,
             self.duration,

@@ -365,7 +365,7 @@ fn discovery_ids_templates_and_removal() {
 }
 #[test]
 fn observed_state_and_diagnostics() {
-    let c = config();
+    let mut c = config();
     let output = |id, tech, hw: &str| Output {
         key: OutputKey::new(1, id),
         identity: OutputIdentity {
@@ -406,8 +406,14 @@ fn observed_state_and_diagnostics() {
     assert_eq!(different.profile, None);
     assert_eq!(different.displays[0].refresh_hz, Some(59.94));
     assert_eq!(different.displays[0].refresh.as_deref(), Some("60000/1001"));
+    // Keep configuration order across the private kvm profile.
+    c.profiles.insert(
+        ProfileName::new("Desk").unwrap(),
+        c.profiles["gaming"].clone(),
+    );
     assert_eq!(
         json!(Diagnostics::new(
+            &c,
             "0.1.0",
             SessionState::Console,
             Some(223),
@@ -705,4 +711,39 @@ fn status_cannot_evict_any_of_256_executed_transitions() {
 #[test]
 fn status_cannot_evict_executed_history_during_transition() {
     check_full_history(true);
+}
+
+#[test]
+fn diagnostics_packet_limit() {
+    let mut c = config();
+    let m = c.mqtt.as_mut().unwrap();
+    m.discovery.enabled = false;
+    m.tls = false;
+    m.topic_prefix = "p".repeat(65535 - "/gaming-pc/availability".len());
+    let topic = Topics::new(m).unwrap().diagnostics;
+    let profile = c.profiles["gaming"].clone();
+    c.profiles.clear();
+    // Distinct 64-byte names with 60 characters that JSON must escape.
+    for i in 0..8000 {
+        let name = format!("{}{:04}", "\\".repeat(60), i);
+        c.profiles
+            .insert(ProfileName::new(&name).unwrap(), profile.clone());
+    }
+    let packet_size = |c: &Config| {
+        let payload = serde_json::to_vec(&Diagnostics::new(
+            c,
+            env!("CARGO_PKG_VERSION"),
+            SessionState::Disconnected,
+            Some(u64::MAX),
+            Some((SessionUnavailable, u64::MAX)),
+            u64::MAX,
+        ))
+        .unwrap();
+        payload.len() + topic.len() + 9
+    };
+    let oversized = packet_size(&c);
+    assert!(oversized > 1024 * 1024, "{oversized} bytes");
+    c.profiles.truncate(7700);
+    let fits = packet_size(&c);
+    assert!(fits <= 1024 * 1024, "{fits} bytes");
 }

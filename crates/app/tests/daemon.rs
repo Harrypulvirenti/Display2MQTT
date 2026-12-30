@@ -64,10 +64,13 @@ impl Wire {
         v
     }
     fn online(&mut self) -> Value {
+        self.online_messages().0
+    }
+    fn online_messages(&mut self) -> (Value, Value) {
         let state = self.expect("state");
-        self.expect("diagnostics");
+        let diagnostics = self.expect("diagnostics");
         assert_eq!(self.expect("availability"), "online");
-        state
+        (state, diagnostics)
     }
     fn request(&mut self, action: &str, id: &str) -> Value {
         if action == "plain" {
@@ -308,7 +311,10 @@ fn singleton_kill_and_discovery_removal() {
     let mut c = Case::new();
     c.start();
     let mut w = c.discovery();
-    w.online();
+    let (_, diagnostics) = w.online_messages();
+    assert_eq!(diagnostics["profiles"], json!(["gaming"]));
+    assert_eq!(diagnostics["allow_restore"], true);
+    assert_eq!(diagnostics["discovery"], true);
     let mut second = c.cmd("daemon --config absent.toml").spawn_owned();
     wait(|| second.try_wait().unwrap().is_some());
     let o = second.wait_with_output().unwrap();
@@ -332,7 +338,10 @@ fn singleton_kill_and_discovery_removal() {
         json!({"platform":"select"})
     );
     assert!(w.expect(topic)["components"].get("profile").is_none());
-    w.online();
+    let (_, diagnostics) = w.online_messages();
+    assert_eq!(diagnostics["profiles"], json!([]));
+    assert_eq!(diagnostics["allow_restore"], false);
+    assert_eq!(diagnostics["discovery"], true);
     assert_eq!(
         w.request("restore", "disabled")["error"]["code"],
         "action_not_allowed"
@@ -2650,7 +2659,10 @@ fn discovery_move_disabled_survives_crash() {
         };
         assert_eq!(topics.len(), 2);
         w.suback(id, 2);
-        w.online();
+        let (_, diagnostics) = w.online_messages();
+        assert_eq!(diagnostics["profiles"], json!(["gaming"]));
+        assert_eq!(diagnostics["allow_restore"], true);
+        assert_eq!(diagnostics["discovery"], false);
         if attempt == 0 {
             w.cleanup(CURRENT);
             let mut child = c.child.take().unwrap();

@@ -13,7 +13,7 @@ levels of `[a-z0-9_-]`, the device id is one level of `[a-z0-9_-]`, 1 to 64 char
 |---|---|---|---|---|
 | `<base>/availability` | out | 1 | yes | `online` or `offline`; `offline` is also the Last Will |
 | `<base>/state` | out | 1 | yes | the verified display state |
-| `<base>/diagnostics` | out | 1 | yes | version, session, last transition and last error |
+| `<base>/diagnostics` | out | 1 | yes | version, session, MQTT permissions, discovery, last transition and last error |
 | `<base>/result` | out | 1 | no | one answer per command, subject to the overload rules below |
 | `<base>/command` | in | 1 | no | JSON command |
 | `<base>/profile/set` | in | 1 | no | a profile name as plain text, for simple clients |
@@ -148,11 +148,19 @@ gets a result with `null` for that field.
 ```json
 {
   "schema_version": 1, "version": "0.1.0", "session": "console",
+  "profiles": ["gaming", "Desk"], "allow_restore": false, "discovery": true,
   "last_transition_ms": 223, "last_error": null, "last_error_ts": null, "ts": 1767225600223
 }
 ```
 
 `session` is `console`, `remote`, `disconnected` or `unknown`. `last_error` is a code from the table above.
+
+- `profiles` lists the names accepted by MQTT `apply` (`unattended = true`) in configuration order.
+  It is `[]` when no profiles are approved.
+- `allow_restore` is true when MQTT `restore` is allowed.
+- `discovery` is true when this PC announces itself through MQTT discovery.
+
+Restart the daemon after changing settings. It publishes the new values on connection, even with discovery disabled.
 There are no device paths, user names, broker addresses or serial numbers.
 
 ## Connection

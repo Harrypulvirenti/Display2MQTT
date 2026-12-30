@@ -47,12 +47,7 @@ impl Discovery {
             );
             entries[key] = entity;
         };
-        let approved: Vec<_> = c
-            .profiles
-            .iter()
-            .filter(|(_, p)| p.unattended)
-            .map(|(n, _)| n.as_str())
-            .collect();
+        let approved = crate::command::approved_profiles(c);
         if !approved.is_empty() {
             // A locally applied private profile is valid for the sensor but
             // cannot be the current option of this select.
