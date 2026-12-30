@@ -40,6 +40,6 @@ try live Home Assistant control. See the [test record](docs/hardware-validation.
 
 ## Read more
 
-- [Tray controls](docs/tray.md) · [Home Assistant examples](docs/home-assistant.md)
+- [Tray controls](docs/tray.md) · [Home Assistant setup and examples](docs/home-assistant.md)
 - [Command line](docs/cli.md) · [Configuration](docs/architecture.md#configuration) · [MQTT contract](docs/mqtt.md)
 - [Report a security problem](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [MIT licence](LICENSE)

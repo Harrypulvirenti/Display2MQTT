@@ -151,6 +151,16 @@ REVIEWED = {
 }
 
 
+# Only these exact public repository links, owner and upstream report.
+PUBLIC_LINKS = {
+    ("custom_components/display2mqtt/manifest.json", "0a7f1e078757da41454d"),
+    ("custom_components/display2mqtt/manifest.json", "6ef91c3f60168cd747c5"),
+    ("custom_components/display2mqtt/manifest.json", "436d366839af22640244"),
+    ("docs/home-assistant.md", "d2b0297fb0c89e9bafe8"),
+    ("docs/home-assistant.md", "969f4467d27b596c4fca"),
+}
+
+
 def problems(root):
     licence = root / "LICENSE"
     names = []
@@ -182,6 +192,11 @@ def problems(root):
         for number, line in enumerate(body.splitlines(), 1):
             if name in REVIEWED and (path != licence or number == 3) and fingerprint(line) == REVIEWED[name]:
                 continue
+            if (name, fingerprint(line)) in PUBLIC_LINKS:
+                continue
+            if name.startswith("custom_components/display2mqtt/") and path.suffix == ".py":
+                # These are Home Assistant translation identifiers.
+                line = re.sub(r'\b(?:_attr_)?translation_key\s*=\s*"([a-z_]+)"', r'translation_id="\1"', line)
             kind = inspect(line, names, path.suffix)
             if kind:
                 yield f"{name}:{number}: possible {kind}"

@@ -1,0 +1,141 @@
+{
+  "config": {
+    "flow_title": "{pc}",
+    "step": {
+      "user": {
+        "title": "Connect a PC",
+        "data": {
+          "device_id": "Device ID",
+          "topic_prefix": "Topic prefix"
+        }
+      },
+      "confirm": {
+        "title": "Add {pc}?",
+        "description": "Turn on the PC and disable “Show this PC in Home Assistant” in Display2MQTT first. After setup, choose Configure to select layouts."
+      }
+    },
+    "error": {
+      "invalid": "Check the device ID and topic prefix."
+    },
+    "abort": {
+      "already_configured": "This PC is already configured.",
+      "invalid": "Invalid PC announcement.",
+      "offline": "The PC did not respond. Check its device ID, power and MQTT connection.",
+      "mqtt": "Set up MQTT first.",
+      "schema": "Unsupported message version. Check for updates on both sides.",
+      "update": "Update Display2MQTT on the PC first.",
+      "discovery": "Turn off “Show this PC in Home Assistant” in Display2MQTT first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose layouts",
+        "data": {
+          "profiles": "Layouts approved on the PC"
+        }
+      },
+      "name": {
+        "title": "Name for {profile}",
+        "data": {
+          "name": "Display name"
+        }
+      }
+    },
+    "abort": {
+      "offline": "Wait for the PC to send its layouts."
+    },
+    "error": {
+      "invalid": "Choose a visible name up to 128 characters. Unknown and unavailable are reserved.",
+      "duplicate": "Choose a distinct name. Another layout already uses this one."
+    }
+  },
+  "entity": {
+    "select": {
+      "layout": {
+        "name": "Layout"
+      }
+    },
+    "button": {
+      "restore": {
+        "name": "Restore"
+      }
+    },
+    "sensor": {
+      "last_error": {
+        "name": "Last error"
+      }
+    }
+  },
+  "issues": {
+    "discovery": {
+      "title": "Two ways to control {pc}",
+      "description": "Turn off “Show this PC in Home Assistant” in Display2MQTT on {pc} to remove duplicate controls."
+    }
+  },
+  "exceptions": {
+    "unavailable": {
+      "message": "The PC or layout is unavailable."
+    },
+    "timeout": {
+      "message": "No reply from the PC. Check the current layout before trying again."
+    },
+    "disconnected": {
+      "message": "Connection interrupted. Check the current layout."
+    },
+    "invalid_command": {
+      "message": "The PC rejected the command format ({code})."
+    },
+    "payload_too_large": {
+      "message": "The command is too large ({code})."
+    },
+    "retained_command": {
+      "message": "The PC refused a saved command ({code})."
+    },
+    "stale": {
+      "message": "The command expired. Check both clocks ({code})."
+    },
+    "unknown_profile": {
+      "message": "The layout no longer exists ({code})."
+    },
+    "profile_not_allowed": {
+      "message": "Allow this layout on the PC first ({code})."
+    },
+    "action_not_allowed": {
+      "message": "This action is disabled on the PC ({code})."
+    },
+    "superseded": {
+      "message": "A newer request replaced this one ({code})."
+    },
+    "cancelled": {
+      "message": "The PC stopped or disconnected before starting the change ({code})."
+    },
+    "display_missing": {
+      "message": "Check the cable and power for the missing display ({code})."
+    },
+    "display_ambiguous": {
+      "message": "Windows found multiple matching displays ({code})."
+    },
+    "unexpected_display": {
+      "message": "Another display is active. Check the layout on the PC ({code})."
+    },
+    "session_unavailable": {
+      "message": "Sign in directly on the PC ({code})."
+    },
+    "validation_failed": {
+      "message": "Windows refused the layout. Nothing changed ({code})."
+    },
+    "rolled_back": {
+      "message": "The change failed. The PC restored the previous layout ({code})."
+    },
+    "recovery_failed": {
+      "message": "The change and recovery both failed. Check the PC ({code})."
+    },
+    "busy": {
+      "message": "The PC is busy. Check for a layout test in progress ({code})."
+    },
+    "internal": {
+      "message": "Check Display2MQTT on the PC for an error ({code})."
+    }
+  }
+}

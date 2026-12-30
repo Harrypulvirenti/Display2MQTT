@@ -4,6 +4,7 @@
 !/.githooks/
 !/config/
 !/crates/
+!/custom_components/
 !/docs/
 !/packaging/
 !/scripts/

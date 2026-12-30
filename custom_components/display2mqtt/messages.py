@@ -1,0 +1,87 @@
+"""Validate the schema 1 fields we consume before changing any state."""
+
+import json
+import re
+
+MAX_BYTES = 1024 * 1024
+ERRORS = set("""
+invalid_command payload_too_large retained_command stale unknown_profile
+profile_not_allowed action_not_allowed superseded cancelled display_missing
+display_ambiguous unexpected_display session_unavailable validation_failed
+rolled_back recovery_failed busy internal
+""".split())
+
+
+def profile(value):
+    return (isinstance(value, str) and value.isprintable() and value.strip() == value
+            and 0 < len(value.encode()) <= 64)
+
+
+def unique_fields(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError
+    return data
+
+
+def invalid_constant(value):
+    raise ValueError
+
+
+def decode(payload):
+    if len(payload) > MAX_BYTES:
+        raise ValueError
+    if isinstance(payload, bytes):
+        payload = payload.decode()
+    if len(payload.encode()) > MAX_BYTES:
+        raise ValueError
+    data = json.loads(payload, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+    if not isinstance(data, dict):
+        raise ValueError
+    return data
+
+
+def unsigned(value):
+    return type(value) is int and 0 <= value < 2**64
+
+
+def compatible(data):
+    return type(data.get("schema_version")) is int and data["schema_version"] == 1
+
+
+def diagnostics(data):
+    names = data.get("profiles")
+    return (isinstance(names, list) and all(map(profile, names))
+            and len(names) == len(set(names))
+            and isinstance(data.get("allow_restore"), bool)
+            and isinstance(data.get("discovery"), bool)
+            and unsigned(data["ts"])
+            and (data["last_error"] is None or data["last_error"] in ERRORS))
+
+
+def displays(data, device_id):
+    if (not unsigned(data["ts"]) or data["device_id"] != device_id
+            or not isinstance(data["displays"], list)
+            or (data["profile"] is not None and not profile(data["profile"]))):
+        raise ValueError
+    active = {}
+    for display in data["displays"]:
+        alias = display["id"]
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", alias) or alias in active
+                or not isinstance(display["active"], bool)):
+            raise ValueError
+        active[alias] = display["active"]
+    return active
+
+
+def result_error(data):
+    if (not isinstance(data["success"], bool) or not isinstance(data["changed"], bool)
+            or not unsigned(data["ts"]) or not unsigned(data["duration_ms"])
+            or (data["actual_profile"] is not None and not profile(data["actual_profile"]))):
+        raise ValueError
+    if data["success"] and data["error"] is None:
+        return None
+    if (not data["success"] and data["error"]["code"] in ERRORS
+            and isinstance(data["error"]["message"], str)):
+        return data["error"]["code"]
+    raise ValueError

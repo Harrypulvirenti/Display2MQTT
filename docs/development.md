@@ -392,3 +392,17 @@ Installer maintenance blocks all changes, including extension.
 choose **Reload** and review the new file before entering your changes again.
 Capture checks the revision before asking the program to capture a new layout. It has
 no revision argument of its own. A separate editor can still race the final file check.
+
+## Home Assistant
+
+With [uv](https://docs.astral.sh/uv/) on PATH, run `./scripts/test_homeassistant.sh`.
+It downloads managed Python 3.14 and `pytest-homeassistant[bluetooth]==2026.12.3`
+into the ignored `.tools/` directory. Tests use Home Assistant's simulated MQTT
+client. They need no accounts or running services. The version test compares
+`custom_components/display2mqtt/manifest.json` with the workspace version in
+`Cargo.toml`. Change both together. Linux CI also runs hassfest.
+
+The integration uses [MQTT discovery for setup](https://contributors.home-assistant.io/core/integrations/manifest/),
+[options with reload](https://contributors.home-assistant.io/core/integrations/options-flow/)
+and [push entities](https://contributors.home-assistant.io/core/quality-scale/entity-event-setup/).
+See [ADR 0009](adr/0009-home-assistant-integration.md) for its scope.

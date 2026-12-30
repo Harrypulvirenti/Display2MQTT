@@ -1,0 +1,15 @@
+{
+  "domain": "display2mqtt",
+  "name": "Display2MQTT",
+  "codeowners": ["@Harrypulvirenti"],
+  "config_flow": true,
+  "connectivity": ["mqtt"],
+  "dependencies": ["mqtt"],
+  "documentation": "https://github.com/Harrypulvirenti/Display2MQTT/blob/develop/docs/home-assistant.md",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Harrypulvirenti/Display2MQTT/issues",
+  "mqtt": ["display2mqtt/+/diagnostics"],
+  "requirements": [],
+  "version": "0.1.0"
+}
