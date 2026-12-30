@@ -718,32 +718,37 @@ fn diagnostics_packet_limit() {
     let mut c = config();
     let m = c.mqtt.as_mut().unwrap();
     m.discovery.enabled = false;
-    m.tls = false;
-    m.topic_prefix = "p".repeat(65535 - "/gaming-pc/availability".len());
+    m.device_id = "a".into();
+    m.topic_prefix = "p".repeat(65535 - "/a/availability".len());
     let topic = Topics::new(m).unwrap().diagnostics;
     let profile = c.profiles["gaming"].clone();
     c.profiles.clear();
-    // Distinct 64-byte names with 60 characters that JSON must escape.
-    for i in 0..8000 {
-        let name = format!("{}{:04}", "\\".repeat(60), i);
+    // Encode the index in quotes and backslashes so all 64 bytes need escaping.
+    for i in 0..128 {
+        let mut name = "\\".repeat(57);
+        for bit in 0..7 {
+            name.push(if i & (1 << bit) == 0 { '"' } else { '\\' });
+        }
         c.profiles
             .insert(ProfileName::new(&name).unwrap(), profile.clone());
     }
-    let packet_size = |c: &Config| {
-        let payload = serde_json::to_vec(&Diagnostics::new(
-            c,
-            env!("CARGO_PKG_VERSION"),
-            SessionState::Disconnected,
-            Some(u64::MAX),
-            Some((SessionUnavailable, u64::MAX)),
-            u64::MAX,
-        ))
-        .unwrap();
-        payload.len() + topic.len() + 9
-    };
-    let oversized = packet_size(&c);
-    assert!(oversized > 1024 * 1024, "{oversized} bytes");
-    c.profiles.truncate(7700);
-    let fits = packet_size(&c);
-    assert!(fits <= 1024 * 1024, "{fits} bytes");
+    let payload = serde_json::to_vec(&Diagnostics::new(
+        &c,
+        env!("CARGO_PKG_VERSION"),
+        SessionState::Disconnected,
+        Some(u64::MAX),
+        Some((SessionUnavailable, u64::MAX)),
+        u64::MAX,
+    ))
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&payload).unwrap()["profiles"]
+            .as_array()
+            .unwrap()
+            .len(),
+        128
+    );
+    // Longest fixed header, topic length and QoS 1 packet ID.
+    let size = payload.len() + topic.len() + 9;
+    assert!(size < 1024 * 1024, "{size} bytes");
 }

@@ -176,7 +176,13 @@ fn serve(rt: Runtime, path: Result<PathBuf, Problem>, background: bool) -> Resul
         return Ok(());
     }
     let invalid = || error(3, "Cannot load daemon configuration. Run config validate.");
-    let cfg = loaded(&text.map_err(|_| invalid())?, &mut snapshot).map_err(|_| invalid())?;
+    let cfg = loaded(&text.map_err(|_| invalid())?, &mut snapshot).map_err(|e| {
+        if e.0 == TOO_MANY_APPROVED_PROFILES {
+            error(3, TOO_MANY_APPROVED_PROFILES)
+        } else {
+            invalid()
+        }
+    })?;
     status.update(&snapshot);
     let mqtt = cfg
         .mqtt

@@ -156,7 +156,8 @@ gets a result with `null` for that field.
 `session` is `console`, `remote`, `disconnected` or `unknown`. `last_error` is a code from the table above.
 
 - `profiles` lists the names accepted by MQTT `apply` (`unattended = true`) in configuration order.
-  It is `[]` when no profiles are approved.
+  It is `[]` when no profiles are approved. At most 128 profiles can be approved, even before a broker
+  is configured. Set `unattended = false` on any others. Local-only profiles have no count limit.
 - `allow_restore` is true when MQTT `restore` is allowed.
 - `discovery` is true when this PC announces itself through MQTT discovery.
 

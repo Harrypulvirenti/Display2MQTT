@@ -1351,6 +1351,57 @@ fn test_mqtt_uses_distinct_client_without_will_or_publish() {
 }
 
 #[test]
+fn mqtt_approval_limit_preserves_settings_and_running_daemon() {
+    let mut c = Case::new();
+    let path = c.root.join("Display2MQTT/config.toml");
+    let mut original = fs::read_to_string(&path).unwrap();
+    // gaming is approved and kvm is private.
+    for i in 1..128 {
+        original.push_str(&format!(
+            "[profiles.p{i}]\nunattended=true\non=[{{display='direct_dp',primary=true,resolution='100x50',refresh='60'}}]\n"
+        ));
+    }
+    fs::write(&path, &original).unwrap();
+    c.start();
+    let mut w = c.discovery();
+    let (_, d) = w.online_messages();
+    assert_eq!(d["profiles"].as_array().unwrap().len(), 128);
+
+    let read = control(&c, "config read", 0);
+    let mut request = json!({"schema_version":1,"revision":read["revision"]});
+    let check = |v: Value| {
+        assert_eq!(v["code"], "invalid_settings");
+        assert_eq!(v["field"], "profiles");
+        assert_eq!(v["reason"], "too_many_approved_profiles");
+        assert!(v["error"].as_str().unwrap().contains("128"));
+    };
+    check(c.password_cmd(
+        "profiles allow-mqtt kvm --enable",
+        request.to_string().as_bytes(),
+        3,
+    ));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    request["settings"] = read["settings"].clone();
+    request["settings"]["profiles"]["kvm"]["unattended"] = json!(true);
+    request["confirm_mqtt_change"] = json!(true);
+    check(c.password_cmd("config write", request.to_string().as_bytes(), 3));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+    let invalid = original.replace("unattended = false", "unattended = true");
+    fs::write(&path, &invalid).unwrap();
+    check(control(&c, "config read", 3));
+    check(control(&c, "daemon restart", 3));
+    assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+    assert_eq!(w.request("status", "still-running")["success"], true);
+    c.stop(w);
+    for command in ["config validate", "daemon"] {
+        let v = control(&c, command, 3);
+        assert!(v["error"].as_str().unwrap().contains("128"));
+    }
+    assert!(c.log().contains("unattended = false"));
+}
+
+#[test]
 fn restart_validates_before_stop() {
     let mut c = Case::new();
     c.start();

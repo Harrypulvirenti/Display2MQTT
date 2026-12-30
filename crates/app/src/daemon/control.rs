@@ -173,7 +173,13 @@ fn invalid() -> Report {
 }
 fn validate(dir: &Path, path: &Path) -> Result<()> {
     let m = config::validated(path)
-        .map_err(|_| invalid())?
+        .map_err(|e| {
+            if e.1 == display2mqtt_core::TOO_MANY_APPROVED_PROFILES {
+                config::settings::approval_limit_report()
+            } else {
+                invalid()
+            }
+        })?
         .mqtt
         .ok_or_else(invalid)?;
     match std::env::var("DISPLAY2MQTT_MQTT_PASSWORD") {

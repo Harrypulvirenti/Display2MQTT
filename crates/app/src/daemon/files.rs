@@ -504,6 +504,7 @@ pub(super) fn locked(dir: &Path, name: &str) -> Result<bool, Problem> {
 
 // The log is externally editable. Return only known failure descriptions.
 const FAILURES: &[&str] = &[
+    display2mqtt_core::TOO_MANY_APPROVED_PROFILES,
     "Cannot load daemon configuration. Run config validate.",
     "Missing MQTT settings",
     "No MQTT password stored. Run display2mqtt config set-password.",

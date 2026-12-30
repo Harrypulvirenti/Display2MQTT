@@ -360,6 +360,9 @@ fn valid_host(host: &str) -> bool {
     })
 }
 
+pub const TOO_MANY_APPROVED_PROFILES: &str =
+    "Approve at most 128 profiles for MQTT. Set unattended = false on the others.";
+
 impl Config {
     pub fn parse(input: &str) -> Result<Self, ConfigError> {
         let table = toml::from_str::<Table>(input).map_err(|e| {
@@ -415,6 +418,9 @@ impl Config {
                     entries.child(key)?.profile(&displays)?,
                 );
             }
+        }
+        if profiles.values().filter(|p| p.unattended).count() > 128 {
+            return Err(ConfigError(TOO_MANY_APPROVED_PROFILES.into()));
         }
         Ok(Self {
             displays,
