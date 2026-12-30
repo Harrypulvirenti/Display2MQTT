@@ -47,5 +47,6 @@ keeps these by default. [Report a security problem privately](../SECURITY.md).
 
 The [hardware record](hardware-validation.md) covers one PC and two
 connections to one monitor. Installation, local switching and timed return worked.
-The connection shortcut crashed the window once. Live Home Assistant control remains untested. Behaviour after sleep, restart or a
-crash and switching at the lock screen remain open questions.
+Hosted Windows tests verified that **Connect Home Assistant** opens setup.
+Live Home Assistant control, switching at the lock screen and behaviour after
+sleep, restart or a crash remain untested.

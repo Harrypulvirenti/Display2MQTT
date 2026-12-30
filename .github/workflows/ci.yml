@@ -93,6 +93,27 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  window:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [B, C, D, E, F, G]
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.windows.outputs.portable }}
+          merge-multiple: true
+          path: portable
+      - run: python scripts/test_ui_windows.py ${{ matrix.scenario }}
+
   installer:
     needs: windows
     runs-on: windows-2025

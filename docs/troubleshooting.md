@@ -30,6 +30,19 @@
 | The startup program moved. Turn start at sign-in off and on again. | Windows remembers a different copy. | Open the copy you want. Clear **Start at sign-in** and select it again. |
 | The program versions differ. Reinstall Display2MQTT. | Files from different versions are mixed. | [Repair the installation](installation.md#update-or-repair) or extract the complete ZIP again. |
 
+## The window disappeared
+
+Check the tray first. If the window program exited unexpectedly, check the modification
+time of `%LOCALAPPDATA%\Display2MQTT\ui-panic.log`. The program tries to record its latest
+Rust panic there, replacing the previous entry. The line gives the source location and
+a short diagnostic. Unrecognised messages appear as `message withheld`. The panic handler writes
+directly to the file when it is available. If the program ends without a Rust panic,
+there is no new entry. Display recovery works independently.
+
+In Event Viewer → Windows Logs → Application, look for Application Error
+(event ID 1000) for `display2mqtt-ui.exe` at that time. Note the exception code
+and faulting module name. Keep the event details private.
+
 ## Report a problem
 
 Include the version, what you tried, the exact message and what you saw.
