@@ -9,7 +9,7 @@ There is no public release yet. If you have a trusted installer, open
 See [installation](installation.md) for Windows warnings or the portable ZIP.
 
 The first install should open Display2MQTT. You can open it again from Start.
-See the [first Windows results and known crash](hardware-validation.md).
+See the [first Windows test results](hardware-validation.md).
 
 ## Save your first layouts
 
@@ -57,9 +57,8 @@ When you've tried the layouts you plan to use, choose **Continue**.
 
 ## Finish setup
 
-On **Home Assistant**, choose **Skip for now** to use the tray on its own.
-This skips access and startup. On **Ready**, choose **Done**.
 To connect now, follow [Connect Home Assistant](#connect-home-assistant).
+For tray-only use, **Skip for now** takes you straight to **Ready**, where you can choose **Done**.
 
 ## Switch layouts from the tray
 
@@ -83,9 +82,6 @@ Open Display2MQTT and choose **Displays** → **Manage profiles**.
 - If asked about Home Assistant access, review the change before choosing **Continue**.
 
 ## Connect Home Assistant
-
-Choosing **Connect Home Assistant** from **Displays** can crash the window in this build.
-Until the fix merges, choose **Skip for now** during setup.
 
 An MQTT broker passes messages between your PC and Home Assistant.
 On Home Assistant OS, look for the Mosquitto Broker app (formerly an add-on)

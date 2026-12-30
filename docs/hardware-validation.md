@@ -52,9 +52,15 @@ Run by the maintainer on the reference setup below, with the installer built by 
 | Install, open from the installer, tray icon visible | pass |
 | Switch to DisplayPort alone, then to HDMI alone | pass |
 | HDMI layout left unanswered: the monitor returns to DisplayPort by itself | pass; one active output at 3440 × 1440, 144 Hz read afterwards. The time it took was not measured |
-| **Connect Home Assistant** without a broker | **fail**, the window program crashed once from the Displays page. The fix has yet to merge |
+| **Connect Home Assistant** without a broker | **fail**, the window program crashed once from the Displays page. |
 | Remove, keeping settings and data | pass; program folder and Start entry gone, settings and watchdog log kept |
 | Messages and progress during removal | **fail**: MQTT warning without a broker, empty bar, two success messages |
+
+The navigation crash was fixed after this test. On hosted Windows, automated tests
+clicked **Connect Home Assistant** in the packaged app, opened setup and returned to
+**Displays**. Clicks on every sidebar page also passed. A test script error interrupted
+the separate check after keeping one layout and undoing another. That check needs a rerun.
+The original sequence still needs verification on the reference PC.
 
 Removal messages have since changed. The new dialogs still need a Windows desktop test.
 

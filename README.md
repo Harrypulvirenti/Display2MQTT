@@ -34,9 +34,9 @@ On 2026-12-30 the installer opened the app and the tray icon appeared on one Win
 Switching to DisplayPort alone and HDMI alone worked. Leaving the HDMI change unanswered
 returned the picture to DisplayPort. Uninstalling while keeping data worked, with confusing messages.
 
-Choosing *Connect Home Assistant* from Displays with no broker configured can crash the window.
-The fix has yet to merge. Use the tray on its own for now. Live Home Assistant control remains
-untested. See the [test record](docs/hardware-validation.md).
+After the navigation fix, hosted Windows tests clicked *Connect Home Assistant* and
+opened setup successfully. We still need to repeat the test on the original PC and
+try live Home Assistant control. See the [test record](docs/hardware-validation.md).
 
 ## Read more
 
