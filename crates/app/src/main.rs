@@ -328,13 +328,13 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                 } => (false, device_id, revision),
                 _ => unreachable!(),
             };
-            let cfg = if let Some(token) = revision.as_deref() {
+            let (cfg, token) = if let Some(token) = revision.as_ref() {
                 match settings::credential_config(&config_path, token) {
-                    Ok(cfg) => cfg,
+                    Ok(cfg) => (cfg, token.clone()),
                     Err(report) => return Ok(report),
                 }
             } else {
-                match config::load(&config_path) {
+                match config::load_with_revision(&config_path) {
                     Err(_) if expected.is_some() => return Ok(settings::conflict()),
                     cfg => cfg?,
                 }
@@ -348,10 +348,8 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                 .ok_or_else(|| error(3, "Missing MQTT settings"))?;
             display2mqtt_mqtt::Topics::new(mqtt).map_err(|e| error(3, e))?;
             return if set {
-                let guard = (expected.is_some() || revision.is_some())
-                    .then_some((config_path.as_path(), revision.as_deref()));
-                password::set(mqtt, guard)
-            } else if let Some(token) = revision {
+                password::set(mqtt, &config_path, &token)
+            } else if revision.is_some() {
                 settings::with_revision(&config_path, &token, || password::clear(&mqtt.device_id))
             } else {
                 password::clear(&mqtt.device_id)

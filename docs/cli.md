@@ -410,7 +410,8 @@ a missing file, a changed revision or a different configured device ID returns e
 and `code: config_changed` in JSON. No credential is changed. Reload before trying again.
 The CLI checks before reading a password and again under the settings writer reservation
 immediately before changing storage. The reservation contains no password. An independent
-text editor can still race the final check. Omitting the option preserves the previous behaviour.
+text editor can still race the final check. Without an explicit revision, `set-password`
+uses the revision it read before prompting and takes the same reservation before storing.
 
 For a window, start `display2mqtt.exe --json config set-password --device-id desktop --revision TOKEN` with an
 anonymous stdin pipe, substituting the device ID from the settings the user saw. The CLI
@@ -425,12 +426,22 @@ the sender or the operating system. The response contains only status and the de
 {"schema_version":1,"exit_code":0,"device_id":"desktop","password_stored":true,"restart_required":true}
 ```
 
-The password belongs to this Windows user and device ID on this PC. Before changing the address,
-port, user name or device ID, run `config clear-password --device-id=OLD_ID --revision OLD_TOKEN`.
-When adding the first broker or changing the ID, run `config clear-password --device-id=NEW_ID` before writing.
-Omit the revision for this removal because the file does not yet name the new device.
-Write the changed settings with that same revision. Then set the replacement password with the
-new revision and device ID. If a later step fails, the old credential stays removed.
+The password belongs to this Windows user and device ID on this PC. When adding a broker,
+changing its address, port, encryption, user name or device ID, or removing a password, send
+`"clear_password":true` at the top level of `config write`. The default is false.
+After validation and staging, the command clears passwords for the current and proposed device IDs
+before replacing the file. It also clears the password if the file is unchanged.
+A crash or power loss between clearing and replacement can leave the old settings without a password.
+
+If clearing fails (`password_clear_failed`) or replacement is refused (`config_io` with
+`reason` set to `replace_refused` for Windows file contention), the command restores cleared
+entries while it still holds the writer reservation. On `password_restore_failed`, the file
+is unchanged but a password must be entered again. If the file's state is uncertain, check it
+before proceeding. The command never restores credentials to an unconfirmed destination.
+
+After success, set any replacement password with the returned revision and new device ID.
+If storage fails, retry only `set-password`. Restart after removing a password even if the
+file was unchanged.
 Use `--config PATH` for another file. **Restart the daemon after changing settings or passwords.**
 
 For development, a nonempty `DISPLAY2MQTT_MQTT_PASSWORD` overrides storage at startup.

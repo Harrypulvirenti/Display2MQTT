@@ -964,7 +964,7 @@ fn first_broker_names_grants_before_clearing_and_cancel_keeps_everything() {
     h.stage("access");
     assert_eq!(
         fs::read_to_string(h.dir.path().join("changes")).unwrap(),
-        "clear-password\nwrite\n"
+        "write\n"
     );
 }
 
@@ -1076,4 +1076,32 @@ fn setup_access_starts_off_and_startup_requires_broker() {
     );
     h.step("previous");
     h.stage("startup");
+}
+
+#[test]
+fn capture_read_failure_offers_reload_without_recapture() {
+    let h = Harness::new();
+    let snapshot = crate::status::read(h.app.sibling(), None, None, true);
+    let mut e = Editor::new(&snapshot).unwrap();
+    e.edit("capture", "");
+    e.edit("name", "Saved");
+    let script = fs::read_to_string(&h.app.exe).unwrap().replace(
+        "exec ./sim",
+        r#"
+if [ "$5" = capture ]; then echo capture >> captures; fi
+if [ "$5" = read ] && [ -f captures ]; then exit 1; fi
+exec ./sim"#,
+    );
+    install_wrapper(&h.app.exe, &script);
+    let err = apply_edit(&mut e, "save", &h.app.exe, &h.app.events, &h.app.cancelled).unwrap_err();
+    e.failed(err);
+    assert!(
+        e.message.contains("Layout saved") && e.message.contains("Reload"),
+        "{}",
+        e.message
+    );
+    assert!(e.conflict);
+    assert!(e.run("save", |_, _| panic!()).is_err());
+    assert_eq!(h.count("captures"), 1);
+    assert!(fs::read_to_string(h.settings()).unwrap().contains("Saved"));
 }

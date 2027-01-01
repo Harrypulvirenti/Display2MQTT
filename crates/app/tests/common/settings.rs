@@ -951,3 +951,148 @@ fn handwritten_profile_reactivates_without_scaling_warning() {
     assert_eq!(result["outcome"], "applied");
     assert!(result.get("warning").is_none());
 }
+
+fn guarded() -> (Case, Value, PathBuf) {
+    let c = Case::new();
+    fs::write(
+        c.config(),
+        format!("{FILE}\n[mqtt]\nhost='old.example'\nusername='user'\ndevice_id='pc'\n"),
+    )
+    .unwrap();
+    c.pipe("config set-password", b" synthetic-marker ", 0);
+    let dir = c.0.join("Display2MQTT/sim");
+    fs::write(dir.join("test-password-next"), b"second-marker").unwrap();
+    let mut req = write_request(&c);
+    req["clear_password"] = json!(true);
+    req["settings"]["mqtt"]["host"] = json!("new.example");
+    (c, req, dir)
+}
+fn guarded_write(c: &Case, req: &Value, fault: &str, code: i32) -> Value {
+    let mut child = c
+        .command("--json config write")
+        .env("DISPLAY2MQTT_SIM_FAULT", fault)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn_owned();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(req.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    for marker in ["synthetic-marker", "second-marker"] {
+        assert!(!format!("{out:?}").contains(marker));
+        for stream in [&out.stdout, &out.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains(marker));
+        }
+    }
+    assert_eq!(out.status.code(), Some(code));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+fn originals(dir: &std::path::Path) {
+    assert!(fs::read(dir.join("test-password-pc")).unwrap() == b" synthetic-marker ");
+    assert!(fs::read(dir.join("test-password-next")).unwrap() == b"second-marker");
+}
+fn refused(id: &str, fault: &str, expected: &str) {
+    let (c, mut req, dir) = guarded();
+    let old = c.text();
+    req["settings"]["mqtt"]["device_id"] = json!(id);
+    let reply = guarded_write(&c, &req, fault, 3);
+    assert_eq!(reply["code"], expected);
+    if expected == "config_io" {
+        assert_eq!(reply["reason"], "replace_refused");
+    }
+    assert_eq!(old, c.text());
+    originals(&dir);
+    assert!(!c.0.join("config.toml.display2mqtt.tmp").exists());
+}
+#[test]
+fn guarded_refusal_same_id() {
+    refused("pc", "refuse-replace", "config_io")
+}
+#[test]
+fn guarded_refusal_changed_id() {
+    refused("next", "refuse-replace", "config_io")
+}
+#[test]
+fn guarded_second_clear_fails() {
+    refused("next", "fail-second-clear", "password_clear_failed")
+}
+#[test]
+fn guarded_restore_fails() {
+    let (c, mut req, dir) = guarded();
+    let old = c.text();
+    req["settings"]["mqtt"]["device_id"] = json!("next");
+    assert_eq!(
+        guarded_write(&c, &req, "fail-restore", 3)["code"],
+        "password_restore_failed"
+    );
+    assert_eq!(old, c.text());
+    assert!(!dir.join("test-password-pc").exists());
+    assert!(fs::read(dir.join("test-password-next")).unwrap() == b"second-marker");
+}
+#[test]
+fn guarded_cleared_at_replace_and_no_secrets_in_output() {
+    let (c, mut req, dir) = guarded();
+    req["settings"]["mqtt"]["device_id"] = json!("next");
+    assert_eq!(guarded_write(&c, &req, "observe-clear", 0)["changed"], true);
+    assert!(!dir.join("test-password-pc").exists());
+    assert!(!dir.join("test-password-next").exists());
+    assert!(c.text().contains("new.example"));
+}
+#[test]
+fn guarded_late_warning_does_not_restore() {
+    let (c, req, dir) = guarded();
+    assert!(
+        !guarded_write(&c, &req, "verification-failed", 0)["warnings"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!dir.join("test-password-pc").exists());
+    assert!(c.text().contains("new.example"));
+}
+#[test]
+fn guarded_no_file_change() {
+    let (c, mut req, dir) = guarded();
+    req["settings"] = c.read()["settings"].clone();
+    assert_eq!(guarded_write(&c, &req, "", 0)["changed"], false);
+    assert!(!dir.join("test-password-pc").exists());
+    assert!(dir.join("test-password-next").exists());
+}
+fn preflight(field: &str, value: Value, code: &str) {
+    let (c, mut req, dir) = guarded();
+    let old = c.text();
+    *req.pointer_mut(field).unwrap() = value;
+    assert_eq!(
+        guarded_write(&c, &req, "fail-password-read", 3)["code"],
+        code
+    );
+    assert_eq!(old, c.text());
+    originals(&dir);
+}
+#[test]
+fn guarded_stale() {
+    preflight("/revision", json!("old"), "config_changed")
+}
+#[test]
+fn guarded_confirmation() {
+    preflight(
+        "/settings/profiles/Zoo/unattended",
+        json!(false),
+        "profile_mqtt_enabled",
+    )
+}
+#[test]
+fn guarded_invalid() {
+    preflight("/settings/mqtt/device_id", json!("!"), "invalid_settings")
+}
+#[test]
+fn guarded_legacy_set_respects_reservation() {
+    let (c, _, dir) = guarded();
+    fs::write(c.0.join("config.toml.display2mqtt.tmp"), b"busy").unwrap();
+    c.pipe("config set-password", b"replacement", 3);
+    originals(&dir);
+}

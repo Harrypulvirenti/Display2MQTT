@@ -57,7 +57,7 @@ pub fn warn_transport(mqtt: &MqttSettings) {
     }
 }
 
-pub fn set(mqtt: &MqttSettings, guard: Option<(&Path, Option<&str>)>) -> Result<Report, Problem> {
+pub fn set(mqtt: &MqttSettings, path: &Path, token: &str) -> Result<Report, Problem> {
     let id = &mqtt.device_id;
     if mqtt.username.as_deref().is_none_or(str::is_empty) {
         return Err(error(3, "Set mqtt.username first"));
@@ -87,18 +87,7 @@ pub fn set(mqtt: &MqttSettings, guard: Option<(&Path, Option<&str>)>) -> Result<
             .map_err(|_| error(1, "Cannot store MQTT password"))?;
         Ok(changed(id, true))
     };
-    if let Some((path, Some(token))) = guard {
-        return crate::config::settings::with_revision(path, token, write);
-    }
-    if let Some((path, None)) = guard
-        && !crate::config::load(path)
-            .ok()
-            .and_then(|c| c.mqtt)
-            .is_some_and(|m| m.device_id == *id)
-    {
-        return Ok(crate::config::settings::conflict());
-    }
-    write()
+    crate::config::settings::with_revision(path, token, write)
 }
 
 pub fn clear(id: &str) -> Result<Report, Problem> {
@@ -169,6 +158,9 @@ mod store {
         Ok(path)
     }
     pub fn read(dir: &Path, id: &str, buf: &mut [u8]) -> io::Result<Option<usize>> {
+        if std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() == Ok("fail-password-read") {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let mut file = match fs::File::open(path(dir, id)?) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -185,6 +177,9 @@ mod store {
         Ok(Some(n))
     }
     pub fn write(dir: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
+        if std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() == Ok("fail-restore") && id == "pc" {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let path = path(dir, id)?;
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         let mut file = crate::daemon::files::private()
@@ -199,6 +194,11 @@ mod store {
             })
     }
     pub fn clear(dir: &Path, id: &str) -> io::Result<()> {
+        if std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() == Ok("fail-second-clear")
+            && id == "next"
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         match fs::remove_file(path(dir, id)?) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             result => result,
@@ -237,5 +237,77 @@ mod store {
         return credentials::clear(_id);
         #[cfg(not(windows))]
         Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+pub const CLEAR_FAILED: &str = "Settings unchanged. Cannot read or clear the saved password.";
+pub const RESTORE_FAILED: &str =
+    "Settings unchanged. Could not restore a saved password. Enter it again.";
+
+// Keep only the entries that actually existed. Never serialize or format their contents.
+#[derive(Default)]
+pub struct Cleared<'a> {
+    dir: std::path::PathBuf,
+    entries: Vec<(&'a str, Zeroizing<Vec<u8>>)>,
+}
+
+impl std::fmt::Debug for Cleared<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cleared([redacted])")
+    }
+}
+
+#[test]
+fn cleared_debug_omits_password_bytes() {
+    let saved = Cleared {
+        dir: Default::default(),
+        entries: vec![("pc", Zeroizing::new(b"synthetic-marker".to_vec()))],
+    };
+    assert!(format!("{saved:?}") == "Cleared([redacted])");
+}
+
+impl<'a> Cleared<'a> {
+    pub fn take(ids: &[&'a str]) -> Result<Self, Problem> {
+        if ids.is_empty() {
+            return Ok(Self::default());
+        }
+        let failed = || error(3, CLEAR_FAILED);
+        let dir = store::directory().map_err(|_| failed())?;
+        let mut entries = Vec::new();
+        for &id in ids {
+            let mut bytes = Zeroizing::new(vec![0; MAX + 1]);
+            if let Some(n) = store::read(&dir, id, &mut bytes).map_err(|_| failed())? {
+                if !(1..=MAX).contains(&n) {
+                    return Err(failed());
+                }
+                bytes.truncate(n);
+                entries.push((id, bytes));
+            }
+        }
+        let mut saved = Self { dir, entries };
+        for (index, (id, _)) in saved.entries.iter().enumerate() {
+            if store::clear(&saved.dir, id).is_err() {
+                saved.entries.truncate(index);
+                saved.restore()?;
+                return Err(failed());
+            }
+        }
+        Ok(saved)
+    }
+
+    pub fn restore(&self) -> Result<(), Problem> {
+        let mut failed = false;
+        for (id, bytes) in &self.entries {
+            // A different config path can share a device ID. Never knowingly
+            // overwrite a credential another writer has already supplied.
+            let mut current = Zeroizing::new(vec![0; MAX + 1]);
+            failed |= !matches!(store::read(&self.dir, id, &mut current), Ok(None))
+                || store::write(&self.dir, id, bytes).is_err();
+        }
+        if failed {
+            Err(error(3, RESTORE_FAILED))
+        } else {
+            Ok(())
+        }
     }
 }

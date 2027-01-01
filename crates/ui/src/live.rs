@@ -127,6 +127,7 @@ impl App {
                 if let Some(e) = slot.as_mut() {
                     if !e.matches(&s)
                         && matches!(s.settings, crate::status::Settings::Loaded(_))
+                        && !e.conflict
                         && !e.retry_start
                     {
                         e.failed(crate::text::CONFLICT)
@@ -700,7 +701,9 @@ fn apply_edit(
         // Capture has no revision in its response. Pin the first read after
         // capture and never replace that token on a restart retry.
         if e.mode == "capture" {
-            e.captured(&read(&["config", "read"])?)?;
+            read(&["config", "read"])
+                .and_then(|doc| e.captured(&doc))
+                .map_err(|_| CAPTURE_RELOAD)?;
         }
     }
     if restart {

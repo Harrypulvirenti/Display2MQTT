@@ -634,7 +634,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             e.run("test",|_,_|Ok(json!({"reachable":true,"login":true,"subscribe":true,"publish":"unverified","tls":"verified"})))?;
                             let reason=e.run("save",|args,_|match args[1]{
-                                "clear-password"=>Ok(json!({"device_id":"my-pc","password_stored":false,"restart_required":true})),
+                                "write" if *name=="home-cleared"=>Ok(json!({"code":"password_restore_failed"})),
                                 "write" if *name=="home-password-retry"=>Ok(json!({"changed":true,"revision":"next","restart_required":true,"warnings":[]})),
                                 _=>Err(adapter::INVALID),
                             }).unwrap_err();
@@ -642,7 +642,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                             assert_eq!(
                                 e.message,
                                 if *name == "home-cleared" {
-                                    crate::text::CLEARED_RETRY
+                                    crate::text::RESTORE_FAILED
                                 } else {
                                     crate::text::PASSWORD_RETRY
                                 }

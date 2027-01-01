@@ -17,6 +17,14 @@ pub fn load(path: &Path) -> Result<Config, Problem> {
         .map_err(invalid)
 }
 
+pub fn load_with_revision(path: &Path) -> Result<(Config, String), Problem> {
+    let source = fs::read_to_string(path).map_err(|_| error(3, "Cannot read configuration"))?;
+    Ok((
+        Config::parse(&source).map_err(invalid)?,
+        settings::revision(&source),
+    ))
+}
+
 pub fn validated(path: &Path) -> Result<Config, Problem> {
     validate_mqtt(load(path)?)
 }
@@ -390,6 +398,7 @@ pub fn capture(
         original_meta.as_ref(),
         text.as_bytes(),
         force,
+        &[],
     )? {
         warnings.push(UNVERIFIED.into());
     }
@@ -697,7 +706,7 @@ fn unsupported_settings_explain_how_to_keep_access_private() {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, test, feature = "sim"))]
 fn replacement_pause(
     refusal: &io::Error,
     elapsed: std::time::Duration,
@@ -743,13 +752,16 @@ fn replacement_wait_is_short_and_only_for_windows_contention() {
     );
 }
 
-#[cfg(any(windows, test))]
+pub(super) const REFUSED: &str = "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again.";
+
+#[cfg(any(windows, test, feature = "sim"))]
 fn replace_staged(
     path: &Path,
     tmp: &Path,
     old: &[u8],
     metadata: &fs::Metadata,
     candidate: &[u8],
+    cleared: &crate::password::Cleared,
     mut replace: impl FnMut() -> io::Result<bool>,
 ) -> Result<bool, Problem> {
     let start = std::time::Instant::now();
@@ -809,21 +821,22 @@ fn replace_staged(
                 ),
             )
         };
-        let pause = pause.ok_or_else(retained)?;
-        if !stage.is_ok_and(|m| m.is_some_and(|m| m.is_file()))
-            || !fs::read(tmp).is_ok_and(|bytes| bytes == candidate)
-        {
-            return Err(retained());
+        let intact = stage.is_ok_and(|m| m.is_some_and(|m| m.is_file()))
+            && fs::read(tmp).is_ok_and(|bytes| bytes == candidate);
+        if intact && pause.is_some_and(|p| !p.is_zero()) {
+            continue;
         }
-        if pause.is_zero() {
-            // CREATE_NEW excludes other app writers while our stage exists.
-            // A manual swap between the final check and removal can still race us.
-            fs::remove_file(tmp).map_err(|_| retained())?;
-            return Err(error(
-                3,
-                "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again.",
-            ));
+        // Only a confirmed old destination permits rollback. Keep the
+        // reservation until every restoration has been attempted.
+        let restored = cleared.restore();
+        if intact && pause.is_some() {
+            let cleanup = fs::remove_file(tmp);
+            restored?;
+            cleanup.map_err(|_| retained())?;
+            return Err(error(3, REFUSED));
         }
+        restored?;
+        return Err(retained());
     }
 }
 
@@ -844,10 +857,18 @@ fn replacement_fixture(name: &str) -> (PathBuf, PathBuf, fs::Metadata) {
 #[test]
 fn replacement_error_after_rename_is_saved_but_unverified() {
     let (path, tmp, meta) = replacement_fixture("renamed");
-    let result = replace_staged(&path, &tmp, b"original", &meta, b"ours", || {
-        fs::rename(&tmp, &path).unwrap();
-        Err(io::Error::other("late error"))
-    });
+    let result = replace_staged(
+        &path,
+        &tmp,
+        b"original",
+        &meta,
+        b"ours",
+        &Default::default(),
+        || {
+            fs::rename(&tmp, &path).unwrap();
+            Err(io::Error::other("late error"))
+        },
+    );
     assert_eq!(fs::read(&path).unwrap(), b"ours");
     assert!(!tmp.try_exists().unwrap());
     fs::remove_file(&path).unwrap();
@@ -859,12 +880,20 @@ fn replacement_error_after_rename_is_saved_but_unverified() {
 fn replacement_error_with_unreadable_destination_is_uncertain() {
     let (path, tmp, meta) = replacement_fixture("unreadable");
     let moved = path.with_extension("moved");
-    let failure = replace_staged(&path, &tmp, b"original", &meta, b"ours", || {
-        // A directory makes reading fail even under a privileged test account.
-        fs::rename(&path, &moved).unwrap();
-        fs::create_dir(&path).unwrap();
-        Err(io::Error::from_raw_os_error(5))
-    })
+    let failure = replace_staged(
+        &path,
+        &tmp,
+        b"original",
+        &meta,
+        b"ours",
+        &Default::default(),
+        || {
+            // A directory makes reading fail even under a privileged test account.
+            fs::rename(&path, &moved).unwrap();
+            fs::create_dir(&path).unwrap();
+            Err(io::Error::from_raw_os_error(5))
+        },
+    )
     .unwrap_err();
     assert_eq!(fs::read(&tmp).unwrap(), b"ours");
     assert_eq!(fs::read(&moved).unwrap(), b"original");
@@ -887,7 +916,15 @@ fn replacement_error_with_unreadable_destination_is_uncertain() {
 fn refused_replacement_only_discards_its_unchanged_candidate() {
     let (path, tmp, meta) = replacement_fixture("save");
     let attempt = |replace: &mut dyn FnMut() -> io::Result<bool>| {
-        replace_staged(&path, &tmp, b"original", &meta, b"ours", replace)
+        replace_staged(
+            &path,
+            &tmp,
+            b"original",
+            &meta,
+            b"ours",
+            &Default::default(),
+            replace,
+        )
     };
     let mut refused = || Err(io::Error::from_raw_os_error(5));
     let failure = attempt(&mut || {
@@ -934,6 +971,7 @@ fn publish(
     meta: Option<&fs::Metadata>,
     bytes: &[u8],
     save_backup: bool,
+    clear: &[&str],
 ) -> Result<bool, Problem> {
     #[cfg(windows)]
     if meta.is_some_and(|m| m.permissions().readonly()) {
@@ -955,7 +993,7 @@ fn publish(
         }
         create_private(tmp, path, meta)
     })?;
-    #[cfg(windows)]
+    #[cfg(any(windows, feature = "sim"))]
     let mut replacing = false;
     let result = (|| {
         file.write_all(bytes).map_err(io_problem)?;
@@ -970,6 +1008,10 @@ fn publish(
             {
                 return Err(changed());
             }
+            if old.as_bytes() == bytes && !clear.is_empty() {
+                crate::password::Cleared::take(clear)?;
+                return Ok(true);
+            }
             if save_backup {
                 backup(path, old, metadata).map_err(copy_problem)?;
                 // Directory enumeration and syncing can take time. Recheck
@@ -981,21 +1023,64 @@ fn publish(
                     return Err(changed());
                 }
             }
+            let cleared = crate::password::Cleared::take(clear)?;
+            #[cfg(feature = "sim")]
+            match std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() {
+                Ok("refuse-replace" | "fail-restore") => {
+                    replacing = true;
+                    return replace_staged(
+                        path,
+                        &tmp,
+                        old.as_bytes(),
+                        metadata,
+                        bytes,
+                        &cleared,
+                        || Err(io::Error::from_raw_os_error(5)),
+                    );
+                }
+                Ok("observe-clear") => {
+                    let dir = crate::sim::open(false, false)?.dir;
+                    assert!(
+                        clear
+                            .iter()
+                            .all(|id| !dir.join(format!("test-password-{id}")).exists())
+                    );
+                }
+                _ => {}
+            }
             #[cfg(windows)]
             {
                 replacing = true;
-                replace_staged(path, &tmp, old.as_bytes(), metadata, bytes, || {
-                    display2mqtt_windows::replace_config(path, &tmp)
-                })
+                replace_staged(
+                    path,
+                    &tmp,
+                    old.as_bytes(),
+                    metadata,
+                    bytes,
+                    &cleared,
+                    || display2mqtt_windows::replace_config(path, &tmp),
+                )
             }
             #[cfg(not(windows))]
             {
-                fs::rename(&tmp, path).map_err(io_problem)?;
+                if let Err(e) = fs::rename(&tmp, path) {
+                    if fs::read(path).is_ok_and(|contents| contents == old.as_bytes()) {
+                        cleared.restore()?;
+                    }
+                    return Err(io_problem(e));
+                }
                 Ok(true)
             }
         } else {
             // Link only the new staged contents, never the old config.
-            fs::hard_link(&tmp, path).map(|_| true).map_err(io_problem)
+            let cleared = crate::password::Cleared::take(clear)?;
+            if let Err(e) = fs::hard_link(&tmp, path) {
+                if matches!(path.try_exists(), Ok(false)) {
+                    cleared.restore()?;
+                }
+                return Err(io_problem(e));
+            }
+            Ok(true)
         }
     })();
     #[cfg(feature = "sim")]
@@ -1004,13 +1089,16 @@ fn publish(
             && (original.is_none()
                 || std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() != Ok("verification-failed"))
     });
-    #[cfg(windows)]
+    #[cfg(any(windows, feature = "sim"))]
     if replacing {
         return result;
     }
     // Successful rename consumed our staging name. A subsequent writer
     // may already own it.
-    if original.is_none() || result.is_err() {
+    if original.is_none()
+        || result.is_err()
+        || (!clear.is_empty() && original.map(str::as_bytes) == Some(bytes))
+    {
         let _ = fs::remove_file(tmp);
     }
     result
