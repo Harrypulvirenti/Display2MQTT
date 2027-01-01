@@ -117,10 +117,12 @@ fn validation_error(message: &str, text: &str, current: Option<&Config>) -> Fail
     let reason = match help {
         s if s.starts_with("remove unknown key") => "unknown_field",
         s if s.starts_with("remove this key") => "password_forbidden",
+        "choose a unique name" => "duplicate_display_name",
         "set primary = true exactly once" => "invalid_primary",
         s if s.starts_with("desktops overlap") => "overlap",
         "provide at least one output table" => "empty_layout",
         _ => match field.rsplit('.').next().unwrap_or_default() {
+            "display_name" => "invalid_display_name",
             "port" => "invalid_port",
             "refresh" => "invalid_refresh",
             "resolution" => "invalid_resolution",
@@ -178,6 +180,22 @@ fn document(doc: &DocumentMut, cfg: &Config) -> Result<Value> {
     )
 }
 
+// Keep the exact file revision for optimistic writes. The daemon also
+// compares settings in declaration order, excluding presentation alone.
+pub(crate) fn runtime_revision(text: &str, cfg: &Config) -> Option<String> {
+    let doc = text.parse::<DocumentMut>().ok()?;
+    let mut data = document(&doc, cfg).ok()?;
+    if let Some(profiles) = data["settings"]
+        .get_mut("profiles")
+        .and_then(Value::as_object_mut)
+    {
+        for profile in profiles.values_mut() {
+            profile.as_object_mut()?.remove("display_name");
+        }
+    }
+    Some(revision(&data.to_string()))
+}
+
 pub(super) fn preview(doc: &DocumentMut, cfg: &Config) -> Report {
     match document(doc, cfg) {
         Ok(data) => Report::new("Preview only. No configuration saved.", data),
@@ -200,6 +218,7 @@ fn inspect(path: &Path) -> Result<Report> {
     let mut data = document(&doc, &cfg)?;
     data["revision"] = json!(revision(&text));
     data["effective_mqtt"] = if let Some(m) = &cfg.mqtt {
+        data["runtime_revision"] = json!(runtime_revision(&text, &cfg));
         let topics = ClientOptions::validate_settings(m).map_err(|_| invalid())?;
         json!({"host":m.host,"device_id":m.device_id,"port":m.port,"tls":m.tls,
             "username":m.username,"topic_prefix":m.topic_prefix,"allow_restore":m.allow_restore,
@@ -521,10 +540,16 @@ fn save(path: &Path, edit: Edit) -> Result<Report> {
         answer["password_cleared"] = json!(password_cleared);
     }
     answer["revision"] = json!(revision(&text));
-    answer["restart_required"] = json!(changed || password_cleared);
+    let names_only = changed
+        && matches!(edit, Edit::Write)
+        && runtime_revision(source, &before)
+            .is_some_and(|old| Some(old) == runtime_revision(&text, &after));
+    answer["restart_required"] = json!((changed && !names_only) || password_cleared);
     answer["warnings"] = json!(warnings);
     Ok(Report::new(
-        if changed {
+        if names_only && !password_cleared {
+            "Configuration saved."
+        } else if changed {
             "Configuration saved. Restart the daemon if running."
         } else if password_cleared {
             "Password cleared. Restart the daemon if running."

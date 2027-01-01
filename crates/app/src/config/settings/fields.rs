@@ -47,7 +47,7 @@ pub(super) fn safe_path(root: &Value, mut raw: &str, current: Option<&Config>) -
             (_, "password") => ("password", "password"),
             ("settings", "displays" | "profiles" | "mqtt")
             | ("rule", "technology" | "hardware_id" | "connector_instance" | "device_path")
-            | ("profile", "on" | "off" | "unattended" | "other_displays")
+            | ("profile", "display_name" | "on" | "off" | "unattended" | "other_displays")
             | ("on", "display" | "primary" | "resolution" | "refresh" | "position" | "timing")
             | ("timing", "resolution" | "refresh" | "value")
             | (

@@ -169,6 +169,8 @@ enum Profiles {
     Capture {
         name: String,
         #[arg(long)]
+        display_name: Option<String>,
+        #[arg(long)]
         force: bool,
     },
     Validate {
@@ -383,7 +385,7 @@ fn run(cli: Cli) -> Result<Report, Problem> {
             let names: Vec<_> = c.profiles.keys().map(ProfileName::as_str).collect();
             let mut r = Report::new("", json!({"profiles":names}));
             for n in names {
-                r.line(n);
+                r.line(config::profile_title(&c, n));
             }
             return Ok(r);
         }
@@ -451,10 +453,16 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                     let mut r = Report::default();
                     if matches!(action, Status) {
                         let cfg = path().and_then(|p| config::load(&p)).ok();
-                        let name = cfg.and_then(|c| active_profile(&c, &t, None));
+                        let name = cfg.as_ref().and_then(|c| active_profile(c, &t, None));
                         let label = name.as_ref().map(ProfileName::as_str);
                         r.data["profile"] = json!(label);
-                        r.line(format!("Profile: {}", label.unwrap_or("unknown")));
+                        r.line(format!(
+                            "Profile: {}",
+                            label.zip(cfg.as_ref()).map_or_else(
+                                || "unknown".into(),
+                                |(key, c)| config::profile_title(c, key)
+                            )
+                        ));
                     }
                     r.displays(&t, verbose);
                     if matches!(action, Displays(_)) && cli.json {
@@ -479,11 +487,20 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                     Ok(r)
                 }
                 Config(Settings::Init { force, dry_run }) => {
-                    config::capture(&path()?, &t, None, force, dry_run)
+                    config::capture(&path()?, &t, None, None, force, dry_run)
                 }
-                Profiles(self::Profiles::Capture { name, force }) => {
-                    config::capture(&path()?, &t, Some(profile(&name)?), force, false)
-                }
+                Profiles(self::Profiles::Capture {
+                    name,
+                    force,
+                    display_name,
+                }) => config::capture(
+                    &path()?,
+                    &t,
+                    Some(profile(&name)?),
+                    display_name.as_deref(),
+                    force,
+                    false,
+                ),
                 Profiles(
                     self::Profiles::Validate { name } | self::Profiles::Apply { name, .. },
                 ) => runtime::validate(

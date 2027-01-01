@@ -209,3 +209,52 @@ fn mqtt_approval_limit_counts_only_unattended_profiles_even_without_a_broker() {
     let err = Config::parse(&extra).unwrap_err();
     assert!(err.0.contains("128") && err.0.contains("unattended = false"));
 }
+
+#[test]
+fn readable_names() {
+    let named = |s: &str| {
+        DUAL.replace(
+            "[profiles.dual]",
+            &format!("[profiles.dual]\ndisplay_name=\"{s}\""),
+        )
+    };
+    for s in ["Été 12 & A-B_C.,()+'/東京", &"é".repeat(32), "DUAL"] {
+        Config::parse(&named(s)).unwrap();
+    }
+    for s in [
+        "",
+        " a",
+        "a ",
+        "a  b",
+        "a\tb",
+        "a\nb",
+        "a\u{301}",
+        "a\u{345}",
+        "a\u{200b}",
+        "a\u{202e}",
+        "a\u{3164}",
+        "a\u{115f}",
+        "a\u{1160}",
+        "a\u{ffa0}",
+        "a\u{2066}",
+        "a\u{feff}",
+        "a\u{200d}",
+        "a!",
+        "a\u{a0}b",
+        &"é".repeat(33),
+    ] {
+        assert!(Config::parse(&named(s)).is_err(), "{s:?}");
+    }
+    let second = DUAL
+        .split_once("[profiles.dual]")
+        .unwrap()
+        .1
+        .replace("profiles.dual", "profiles.Dual");
+    let pair = |s: String| format!("{s}\n[profiles.Dual]\n{second}");
+    Config::parse(&pair(DUAL.into())).unwrap();
+    rejects(&pair(named("dual")), "display_name");
+    rejects(
+        &pair(named("Été")).replace("[profiles.Dual]", "[profiles.Dual]\ndisplay_name='ÉTÉ'"),
+        "display_name",
+    );
+}

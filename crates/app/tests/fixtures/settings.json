@@ -230,6 +230,7 @@
       },
       "profiles": {
         "current": {
+          "display_name": "All displays",
           "off": [],
           "on": [
             {
@@ -267,6 +268,7 @@
           "unattended": false
         },
         "dp_only": {
+          "display_name": "DisplayPort only",
           "off": [
             "hdmi"
           ],
@@ -291,6 +293,7 @@
           "unattended": false
         },
         "hdmi_only": {
+          "display_name": "HDMI only",
           "off": [
             "dp"
           ],

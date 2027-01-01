@@ -198,15 +198,19 @@ impl Runtime {
                     }
                 }
                 for n in c.profiles.keys() {
+                    let title = crate::config::profile_title(&c, n.as_str());
                     let check = t
                         .as_ref()
                         .ok_or_else(|| error(1, "Topology unavailable"))
                         .and_then(|t| validate(b, &c, n, t, false));
                     let mut row = json!({"name":n.as_str(),"valid":check.is_ok()});
                     match check {
-                        Ok(_) => r.line(format!("{} valid", n.as_str())),
+                        Ok(_) => r.line(format!("{title} valid")),
                         Err(Problem(code, msg)) => {
                             row["error"] = json!(msg);
+                            if title != n.as_str() {
+                                r.line(format!("{title} invalid"));
+                            }
                             problems.push(error(code, format!("{}: {msg}", n.as_str())));
                         }
                     }

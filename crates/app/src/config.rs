@@ -9,6 +9,13 @@ use std::{
 };
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
+pub fn profile_title(c: &Config, key: &str) -> String {
+    match c.profiles[key].display_name.as_deref() {
+        Some(label) if label != key => format!("{key} — {label}"),
+        _ => key.to_owned(),
+    }
+}
+
 fn invalid(e: ConfigError) -> Problem {
     error(3, e.0)
 }
@@ -294,6 +301,7 @@ pub fn capture(
     path: &Path,
     t: &Topology,
     target: Option<ProfileName>,
+    display_name: Option<&str>,
     force: bool,
     dry_run: bool,
 ) -> Result<Report, Problem> {
@@ -359,7 +367,24 @@ pub fn capture(
     }
     let name = target.as_ref().map_or("current", ProfileName::as_str);
     add_profile(&mut doc, name, &outputs, None, force, &mut warnings)?;
+    if let Some(label) = display_name {
+        update(
+            doc["profiles"][name].as_table_mut().unwrap(),
+            "display_name",
+            value(label),
+        );
+    }
     if target.is_none() {
+        let title = if outputs.iter().all(|(_, o)| o.active.is_some())
+            && outputs.len() == c.displays.len()
+        {
+            "All displays"
+        } else {
+            "Active displays"
+        };
+        if !c.profiles.contains_key(name) {
+            doc["profiles"][name]["display_name"] = value(title);
+        }
         for (alias, o) in &outputs {
             if o.active.is_some() {
                 add_profile(
@@ -370,6 +395,25 @@ pub fn capture(
                     force,
                     &mut warnings,
                 )?;
+                let key = format!("{alias}_only");
+                if !c.profiles.contains_key(key.as_str()) {
+                    let tech = o.identity.technology;
+                    let kind = match tech {
+                        Technology::DisplayPort => "DisplayPort",
+                        Technology::Hdmi => "HDMI",
+                        Technology::Dvi => "DVI",
+                        Technology::Vga => "VGA",
+                        Technology::Internal => "Internal",
+                        _ => alias,
+                    };
+                    let distinct = outputs
+                        .iter()
+                        .filter(|(_, other)| other.identity.technology == tech)
+                        .count()
+                        == 1;
+                    let label = if distinct { kind } else { alias };
+                    doc["profiles"][&key]["display_name"] = value(format!("{label} only"));
+                }
             }
         }
     }
