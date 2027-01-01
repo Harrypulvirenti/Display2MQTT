@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -18,6 +19,96 @@ def workflow(name):
 
 
 class Workflows(unittest.TestCase):
+    def test_run_isolation(self):
+        ci = workflow("ci")
+        group = ci["concurrency"]["group"]
+        self.assertIn("github.event_name == 'pull_request'", group)
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')", group)
+        self.assertIn("github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main'", group)
+        self.assertIn("github.ref || github.run_id", group)
+        self.assertIn("github.workflow", group)
+        self.assertIs(ci["concurrency"]["cancel-in-progress"], True)
+        self.assertNotIn("concurrency", workflow("release"))
+        self.assertEqual(set(workflow("home-assistant")["on"]), {"workflow_call"})
+
+    def test_prose_only(self):
+        from scripts import ci_changes
+        prose = b"M\0docs/development.md\0"
+        self.assertTrue(ci_changes.prose_only(prose + b"M\0docs/releasing.md\0"))
+        for path in ("docs/cli.md", "docs/first-run.md", "docs/startup-test.md",
+                     "docs/hardware-validation.md", "docs/guide.md", "docs/home-assistant.md",
+                     "docs/troubleshooting.md", "README.md", ".github/release-notes.md",
+                     "scripts/notices/lyon.txt", "THIRD-PARTY-NOTICES.txt", "LICENSE",
+                     "packaging/MICROSOFT-TERMS.txt", "docs/new.md", "new\nfile", "Cargo.lock"):
+            with self.subTest(path=path):
+                self.assertFalse(ci_changes.prose_only(prose * 301 + b"M\0" + path.encode() + b"\0"))
+        for diff in (b"", b"D\0docs/development.md\0", b"A\0docs/development.md\0",
+                     b"R100\0docs/releasing.md\0docs/development.md\0", b"T\0docs/releasing.md\0"):
+            self.assertFalse(ci_changes.prose_only(diff))
+
+    def test_branch_diff(self):
+        from scripts import ci_changes
+        with patch.object(subprocess, "check_output") as git:
+            git.return_value = b"M\0docs/development.md\0"
+            self.assertTrue(ci_changes.light("push", "refs/heads/topic", ""))
+            self.assertIn("refs/remotes/origin/develop...HEAD", git.call_args.args[0])
+            self.assertIn("--no-renames", git.call_args.args[0])
+            self.assertTrue(ci_changes.light("pull_request", "refs/pull/1/merge", "develop"))
+            for event, ref in [("push", "refs/heads/develop"), ("push", "refs/heads/main"),
+                               ("push", "refs/tags/v1"), ("workflow_dispatch", "refs/heads/topic"),
+                               ("workflow_call", "refs/heads/topic"), ("pull_request", "refs/pull/1/merge")]:
+                self.assertFalse(ci_changes.light(event, ref, "main"))
+            git.return_value += b"M\0crates/core/src/lib.rs\0"
+            self.assertFalse(ci_changes.light("push", "refs/heads/topic", ""))
+            git.side_effect = subprocess.CalledProcessError(1, "git")
+            self.assertFalse(ci_changes.light("push", "refs/heads/topic", ""))
+
+    def test_light_checks(self):
+        jobs = workflow("ci")["jobs"]
+        changes = jobs["changes"]
+        self.assertEqual(changes["steps"][0]["with"]["fetch-depth"], 0)
+        self.assertIn("github.workflow_ref", str(changes))
+        self.assertIn("scripts/ci_changes.py", str(changes))
+        self.assertIn("python3 scripts/public_tree.py", str(changes))
+        self.assertIn("python3 -m unittest discover -s tests/tooling", str(changes))
+        for name in ("checks", "dependencies", "windows-checks", "home-assistant"):
+            self.assertEqual(jobs[name]["needs"], "changes")
+            self.assertEqual(jobs[name]["if"], "needs.changes.outputs.light != 'true'")
+        self.assertEqual(jobs["home-assistant"]["uses"], "./.github/workflows/home-assistant.yml")
+
+    def test_overall_result(self):
+        jobs = workflow("ci")["jobs"]
+        final = jobs["overall"]
+        self.assertEqual(final["if"], "always()")
+        self.assertCountEqual(final["needs"], set(jobs) - {"overall"})
+        step, = final["steps"]
+        self.assertEqual(step["env"]["NEEDS"], "${{ toJSON(needs) }}")
+
+        def passes(light, change=None, candidate="42", event="push", ref="refs/heads/topic"):
+            needs = {key: {"result": "skipped" if light else "success", "outputs": {}}
+                     for key in final["needs"]}
+            needs["changes"] = {"result": "success", "outputs": {"light": str(light).lower()}}
+            if change:
+                needs[change[0]]["result"] = change[1]
+            needs["installer"]["outputs"]["candidate"] = candidate
+            return subprocess.run(["bash", "-ec", step["run"]], capture_output=True,
+                                  env=dict(os.environ, NEEDS=json.dumps(needs),
+                                           GITHUB_EVENT_NAME=event, GITHUB_REF=ref)).returncode == 0
+
+        self.assertTrue(passes(True, candidate=""))
+        self.assertTrue(passes(False))
+        for job in final["needs"]:
+            for result in ("skipped", "failure", "cancelled"):
+                with self.subTest(job=job, result=result):
+                    self.assertFalse(passes(False, (job, result)))
+        self.assertFalse(passes(True, ("checks", "failure")))
+        self.assertFalse(passes(True, ("changes", "failure")))
+        self.assertFalse(passes(True, ("installer", "cancelled")))
+        self.assertFalse(passes(True, ref="refs/heads/main"))
+        self.assertFalse(passes(True, event="workflow_dispatch"))
+        self.assertFalse(passes(False, candidate="", event="workflow_dispatch"))
+        self.assertFalse(passes(False, candidate="", ref="refs/heads/develop"))
+
     def test_window_uses_release_in_disposable_job(self):
         jobs = workflow("ci")["jobs"]
         job = jobs["window"]
@@ -70,7 +161,8 @@ class Workflows(unittest.TestCase):
         self.assertEqual(jobs["installer"]["needs"], "windows")
         checks = jobs["windows-checks"]
         for job in (checks, build, jobs["installer"]):
-            self.assertNotIn("if", job)
+            if job is not checks:
+                self.assertNotIn("if", job)
             self.assertNotIn("continue-on-error", job)
         self.assertEqual(checks["runs-on"], "windows-2022")
         self.assertIs(checks["strategy"]["fail-fast"], False)
@@ -100,7 +192,8 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(job.get("permissions", doc["permissions"]), expected)
                 self.assertNotIn("self-hosted", str(job))
                 if "uses" in job:
-                    self.assertEqual(job["uses"], "./.github/workflows/ci.yml")
+                    called = {("release", "ci"): "ci", ("ci", "home-assistant"): "home-assistant"}
+                    self.assertEqual(job["uses"], f"./.github/workflows/{called[name, key]}.yml")
                 for step in job.get("steps", []):
                     if "uses" in step:
                         allowed = {"actions/checkout", "actions/download-artifact"}
@@ -190,7 +283,12 @@ printf '%s\\n' "$@" > attached
         self.assertEqual(upload["with"]["name"], "candidate-${{ github.run_attempt }}")
         self.assertEqual(installer["outputs"]["candidate"], "${{ steps.upload.outputs.artifact-id }}")
         self.assertEqual(ci["on"]["workflow_call"]["outputs"]["candidate"]["value"],
-                         "${{ jobs.installer.outputs.candidate }}")
+                         "${{ jobs.overall.result == 'success' && jobs.installer.outputs.candidate || '' }}")
+        release = workflow("release")["jobs"]
+        for name in ("attest", "draft"):
+            self.assertIn("needs.ci.result == 'success'", release[name]["if"])
+            self.assertIn("needs.ci.outputs.candidate != ''", release[name]["if"])
+        self.assertIn("needs.attest.result == 'success'", release["draft"]["if"])
 
     def test_only_candidates_cross_release_boundary(self):
         ci = workflow("ci")

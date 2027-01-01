@@ -15,9 +15,10 @@
 ## Get the tested installer for the PC check
 
 After a push to `develop`, download `candidate-<attempt>` from the successful
-CI run for that commit. It contains the tested installer, portable ZIP and
-`SHA256SUMS`. This push creates no draft. CI keeps the candidate for 14 days
-on these pushes and on manual **Prepare draft** runs.
+CI run for that commit. Confirm **overall** passed. An installer upload alone
+does not establish that the other checks passed. The artifact contains
+the tested installer, portable ZIP and `SHA256SUMS`. This push creates no draft.
+CI keeps the candidate for 14 days on these pushes and on manual **Prepare draft** runs.
 
 ## Prepare and inspect the draft
 
@@ -25,8 +26,10 @@ on these pushes and on manual **Prepare draft** runs.
    must be on the default branch. The version comes from Cargo. Reserve a fresh
    `vX.Y.Z` tag and check for an existing draft before dispatch.
 2. The [local CI call](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
-   checks that commit on Linux, macOS and Windows and runs cargo-deny. Windows builds
-   the three static-CRT programs once. Verified records, notices and repository files
+   always runs the full Linux, macOS, Windows, Home Assistant and cargo-deny
+   checks. Only a successful **overall** job exposes the tested candidate ID
+   to the attestation and draft jobs. Windows builds the three
+   static-CRT programs once. Verified records, notices and repository files
    feed the ZIP. A second hosted Windows job downloads it by artifact ID and checks
    [Inno 7.1.1 x64](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1)
    against its [asset SHA-256](https://jrsoftware.org/inno-setup/downloads) before execution.

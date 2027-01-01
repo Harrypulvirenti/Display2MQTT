@@ -11,6 +11,7 @@ jobs:
 
   attest:
     needs: ci
+    if: needs.ci.result == 'success' && needs.ci.outputs.candidate != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,6 +31,7 @@ jobs:
 
   draft:
     needs: [ci, attest]
+    if: needs.ci.result == 'success' && needs.attest.result == 'success' && needs.ci.outputs.candidate != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
