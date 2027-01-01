@@ -411,6 +411,18 @@ exec ./sim"#);
     edit("save", "");
     h.until(6, || !h.app.is_busy());
     assert_eq!(w.get_property("edit-state").unwrap(), view::text("retry"));
+    for (stored, expected) in [(true, "Saved"), (false, "Not set")] {
+        let mut s = h.app.state.borrow().clone();
+        let crate::status::Settings::Loaded(doc) = &mut s.settings else {
+            panic!()
+        };
+        std::sync::Arc::make_mut(doc)["password_stored"] = stored.into();
+        h.app.event(Event::Read(Box::new(s))).unwrap();
+        assert_eq!(
+            w.get_property("password-state").unwrap(),
+            view::text(expected)
+        );
+    }
     edit("retry", "");
     h.until(6, || !h.app.is_busy());
     assert_eq!(
@@ -1149,12 +1161,29 @@ fn connection_copy_and_password_feedback() {
         )
     };
     status("Saved");
+    let refresh = |stored: bool| {
+        let mut s = h.app.state.borrow().clone();
+        let crate::status::Settings::Loaded(doc) = &mut s.settings else {
+            panic!()
+        };
+        std::sync::Arc::make_mut(doc)["password_stored"] = stored.into();
+        h.app.event(Event::Read(Box::new(s))).unwrap();
+    };
+    h.click("discovery", "integration");
+    refresh(false);
+    status("Not set");
+    assert_eq!(w.get_property("discovery").unwrap(), Value::Bool(false));
+    refresh(true);
+    status("Saved");
+    h.click("discovery", "mqtt");
     assert_eq!(w.get_property("discovery").unwrap(), Value::Bool(true));
     h.click("remove", "");
+    refresh(false);
     status("Will be removed when you save");
     h.click("device", "new-id");
     h.click("replace", "");
     h.click("key", "synthetic");
+    refresh(true);
     status("Entered, not saved");
     for (field, expected, notice) in [
         ("copy-device", "new-id", "Device ID copied."),
@@ -1263,4 +1292,51 @@ exec ./sim"#);
     }
     assert_eq!(h.count("writes"), 2);
     assert_eq!(h.count("restarts"), 2);
+}
+
+#[test]
+fn connection_review_saved_plaintext_is_specific_to_one_address() {
+    crate::pictures::headless();
+    for port in [None, Some("8884")] {
+        let h = Harness::with_platform();
+        let mut settings = fs::read_to_string(h.settings()).unwrap();
+        settings.push_str("\n[mqtt]\nhost='a.example'\ndevice_id='study'\ntls=false\n");
+        if let Some(p) = port {
+            settings.push_str(&format!("port={p}\n"));
+        }
+        fs::write(h.settings(), settings).unwrap();
+        h.read_setup();
+        h.app.open("home").unwrap();
+        let w = h.app.window().unwrap();
+        h.click("host", "a.example");
+        assert_eq!(w.get_property("encrypted").unwrap(), Value::Bool(false));
+        h.click("host", "b.example");
+        assert_eq!(w.get_property("encrypted").unwrap(), Value::Bool(true));
+        assert_eq!(
+            w.get_property("port").unwrap(),
+            view::text(port.unwrap_or("8883"))
+        );
+    }
+}
+
+#[test]
+fn connection_review_copy_ends_with_the_edit() {
+    let h = Harness::new();
+    h.read_setup();
+    h.app.open("home").unwrap();
+    let w = h.app.window().unwrap();
+    for action in ["discard", "reload", "device"] {
+        h.click("device", "unsaved");
+        h.click("copy-device", "");
+        assert_eq!(
+            w.get_property("copy-state").unwrap(),
+            view::text("copy-device")
+        );
+        h.click(action, "different");
+        assert_eq!(
+            w.get_property("copy-message").unwrap(),
+            view::text(""),
+            "{action}"
+        );
+    }
 }

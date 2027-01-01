@@ -42,7 +42,10 @@ component Toggle inherits FocusScope {
     accessible-action-default => { if self.enabled { toggle(); } }
     changed has-focus => { if self.has-focus { self.focused(); } }
     key-pressed(e) => {
-        if e.text==" " || e.text=="\n" { toggle(); return accept; }
+        if e.text==" " || e.text=="\n" {
+            if !e.repeat { toggle(); }
+            return accept;
+        }
         return reject;
     }
     width: 48px; height: 32px;

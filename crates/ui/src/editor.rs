@@ -194,15 +194,20 @@ impl Editor {
         use crate::view::text;
         use slint_interpreter::Value as V;
         let m = &self.doc["settings"]["mqtt"];
-        let stored = if m["device_id"] != self.doc["effective_mqtt"]["device_id"] {
-            None
-        } else {
-            self.doc["password_stored"].as_bool()
+        let stored =
+            if !self.retry_start && m["device_id"] != self.doc["effective_mqtt"]["device_id"] {
+                None
+            } else {
+                self.doc["password_stored"].as_bool()
+            };
+        let stored_state = match stored {
+            Some(true) => STORED,
+            Some(false) => NOT_STORED,
+            None => STORAGE_UNKNOWN,
         };
         let password = match self.password {
             _ if self.message == RESTORE_FAILED => STORAGE_UNKNOWN,
-            _ if self.retry_start && self.password == Password::Replace => STORED,
-            _ if self.retry_start && self.password == Password::Remove => NOT_STORED,
+            _ if self.retry_start => stored_state,
             Password::Remove => REMOVE_ON_SAVE,
             Password::Replace if self.secret.is_empty() && self.message == PASSWORD_REQUIRED => {
                 PASSWORD_CLEARED
@@ -217,11 +222,7 @@ impl Editor {
             Password::Keep if !self.dirty && crate::status::missing_password(&self.doc) => {
                 MISSING_PASSWORD
             }
-            Password::Keep => match stored {
-                Some(true) => STORED,
-                Some(false) => NOT_STORED,
-                None => STORAGE_UNKNOWN,
-            },
+            Password::Keep => stored_state,
         };
         let status = if self.conflict {
             "conflict"
@@ -322,6 +323,15 @@ impl Editor {
             self.original.clone()
         }
     }
+    pub fn refresh_password(&mut self, s: &Snapshot) {
+        if self.mode == "home"
+            && s.path.as_ref() == Some(&self.path)
+            && let Settings::Loaded(doc) = &s.settings
+            && doc["revision"] == self.doc["revision"]
+        {
+            self.doc["password_stored"] = doc["password_stored"].clone();
+        }
+    }
     pub fn captured(&mut self, doc: &Value) -> Response<()> {
         if doc["settings"]["profiles"][self.automation_name()]["display_name"] != self.name
             || doc["revision"].as_str().is_none_or(str::is_empty)
@@ -383,6 +393,9 @@ impl Editor {
                 _ => {}
             }
         }
+        if id == "host" && mqtt["host"].as_str().unwrap_or_default() == value {
+            return;
+        }
         let drop_secret = !self.secret.is_empty()
             && match id {
                 "port" => self.port != value,
@@ -440,7 +453,13 @@ impl Editor {
                 self.dirty = true;
                 return;
             }
-            "host" => mqtt["host"] = json!(value),
+            "host" => {
+                mqtt["host"] = json!(value);
+                mqtt["tls"] = json!(true);
+                if mqtt.get("port").is_none() {
+                    self.port = "8883".into();
+                }
+            }
             "port" => {
                 self.port = value.into();
                 mqtt["port"] = json!(value.parse::<u16>().ok());
@@ -839,6 +858,33 @@ mod tests {
         assert!(e.probe == Probe::Passed && !e.secret.is_empty());
     }
     #[test]
+    fn connection_review_new_address_needs_its_own_failed_encrypted_probe() {
+        let mut e = form();
+        e.edit("replace", "");
+        e.edit("key", "fixture");
+        let fail = json!({"code":"tls_failed"});
+        assert!(e.run("test", |_, _| Ok(fail.clone())).is_err());
+        e.edit("host", "example");
+        e.edit("plain", "");
+        assert!(!e.tls());
+        e.edit("host", "another.example");
+        e.edit("key", "fixture");
+        e.edit("plain", "");
+        assert!(e.tls());
+        assert_eq!(e.port, "8883");
+        assert!(
+            e.run("test", |_, input| {
+                let request: Value =
+                    serde_json::from_slice(input.split(|b| *b == b'\n').next().unwrap()).unwrap();
+                assert_eq!(request["mqtt"]["tls"], true);
+                Ok(fail.clone())
+            })
+            .is_err()
+        );
+        e.edit("plain", "");
+        assert!(!e.tls());
+    }
+    #[test]
     fn connection_typed_port_requires_a_decision() {
         for port in ["1883", "8883", "8884"] {
             for decision in ["usual", "keep-port"] {
@@ -1037,6 +1083,15 @@ mod tests {
             ..Default::default()
         };
         assert!(!e.matches(&s));
+        let reason = e
+            .run("test", |_, _| Ok(json!({"code":"tls_failed"})))
+            .unwrap_err();
+        e.failed_test(reason);
+        assert!(!e.dirty);
+        e.refresh_password(&s);
+        assert_eq!(e.doc["password_stored"], true);
+        assert!(e.matches(&s));
+        assert_eq!(e.probe_error, reason);
         e.edit("host", "another.example");
         assert_eq!(e.run("test", |_, _| panic!()), Err(PASSWORD_REQUIRED));
     }
