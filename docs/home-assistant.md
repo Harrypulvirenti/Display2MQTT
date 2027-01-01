@@ -129,7 +129,8 @@ A failed test can have other causes.
    You cannot turn off **Encrypt connection** directly.
 3. If you typed a port yourself, the window keeps it. Check **Port**.
    If necessary, change it to `1883`, enter the password again and choose
-   **Test connection**. Look for *Connected and signed in* before saving.
+   **Test connection**. Look for *Broker connection accepted* before saving.
+   The test does not check whether messages reach Home Assistant or the PC.
 
 ## Prepare the PC
 
@@ -165,7 +166,12 @@ each automation before enabling it again.
    discovered Display2MQTT PC and confirm it. If missing, choose *Add
    integration → Display2MQTT* and enter the device ID and topic prefix
    (normally `display2mqtt`). A saved announcement can outlive a PC.
-   If setup fails, check the device ID, connection and PC version.
+   You can also enter the ID while the PC is listed as discovered.
+   Confirm once. Home Assistant adds the PC when it receives an online
+   announcement and compatible diagnostics with discovery off. It also
+   asks for status. If the PC refuses or no reply arrives within five
+   seconds, setup finishes with a [warning](#troubleshoot-setup).
+   Resolve it before using layout buttons or automations.
 4. All layouts already allowed on the PC appear immediately. Names like
    `unknown` get a label such as `unknown (layout)` so you can tell them
    apart from Home Assistant’s status messages. If none are allowed, setup
@@ -184,6 +190,30 @@ A new button name keeps the same entity ID. Changing the PC's device ID
 or topic prefix creates a different device. Add it again, update your
 automations and remove the old entry. If a command times out, check the
 current layout before trying again.
+
+### Troubleshoot setup
+
+If setup stops, use the exact topics in the message. For example, for
+device ID `desk` and prefix `display2mqtt`, look for `online` on
+`display2mqtt/desk/availability` and current settings on
+`display2mqtt/desk/diagnostics`. If neither arrives, compare the ID, prefix
+and broker on both sides. If one is missing, check delivery on that topic.
+If the last message says `offline`, start Display2MQTT on the PC. If Home
+Assistant lost MQTT, reconnect it and retry. Follow any instructions to
+update the PC or disable *Show this PC in Home Assistant*.
+
+If setup finishes with a warning, keep the entry. The broker may have
+saved an old announcement. Check that the PC is running.
+
+- Clock difference (`stale`) — The PC considered the request too old.
+  Synchronize both clocks. A PC clock a minute ahead can cause this.
+- Other refusal — Look up the [code](mqtt.md#result) reported by the PC.
+- No reply — Check delivery from Home Assistant to the PC on
+  `display2mqtt/desk/command` and back on `display2mqtt/desk/result`.
+  A successful *Test connection* alone cannot confirm either direction.
+
+If no layouts were allowed, resolve the warning first, then allow a tested
+layout on the PC and choose *Configure* in Home Assistant.
 
 ## Switch computers with a KVM
 

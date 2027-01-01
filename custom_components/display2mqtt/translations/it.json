@@ -20,14 +20,25 @@
     "abort": {
       "already_configured": "Questo PC è già configurato.",
       "invalid": "Annuncio del PC non valido.",
-      "offline": "Il PC non risponde. Verifica l’ID dispositivo, l’alimentazione e la connessione MQTT.",
+      "offline": "L’ultimo messaggio su {base}/availability indica che il PC è offline. Avvia Display2MQTT sul PC.",
       "mqtt": "Configura prima MQTT.",
-      "schema": "Versione del messaggio non supportata. Verifica gli aggiornamenti su entrambi i dispositivi.",
-      "update": "Aggiorna prima Display2MQTT sul PC.",
-      "discovery": "Disattiva prima “Show this PC in Home Assistant” in Display2MQTT."
+      "schema": "{base}/diagnostics — Versione del messaggio non supportata. Verifica gli aggiornamenti su entrambi i dispositivi.",
+      "update": "{base}/diagnostics — Aggiorna prima Display2MQTT sul PC.",
+      "discovery": "{base}/diagnostics — Disattiva prima “Show this PC in Home Assistant” in Display2MQTT.",
+      "already_in_progress": "La configurazione di questo PC è già in corso.",
+      "nothing": "Nessun annuncio ricevuto su {base}/availability o {base}/diagnostics. Verifica l’ID dispositivo, il prefisso degli argomenti e la connessione al broker.",
+      "missing_availability": "Diagnostica ricevuta, ma nessun messaggio di disponibilità su {base}/availability.",
+      "missing_diagnostics": "Il PC risulta online, ma non è arrivata una diagnostica valida su {base}/diagnostics.",
+      "disconnected": "Home Assistant ha perso la connessione MQTT durante la verifica di {base}. Riconnetti e riprova."
     },
     "create_entry": {
-      "no_layouts": "Autorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla."
+      "no_layouts": "Autorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
+      "stale": "Il PC ha rifiutato la richiesta di stato perché troppo vecchia (stale) su {base}/result. Sincronizza gli orologi del PC e di Home Assistant. Non potrai cambiare disposizione finché il problema non sarà risolto.",
+      "refused": "Il PC ha rifiutato la richiesta di stato su {base}/result con il codice {code}. Non potrai cambiare disposizione finché il problema non sarà risolto.",
+      "no_answer": "Nessuna risposta alla richiesta di stato su {base}/result. Verifica la consegna dei messaggi su {base}/command e {base}/result. Non potrai cambiare disposizione finché il problema non sarà risolto.",
+      "stale_no_layouts": "Il PC ha rifiutato la richiesta di stato perché troppo vecchia (stale) su {base}/result. Sincronizza gli orologi del PC e di Home Assistant. Non potrai cambiare disposizione finché il problema non sarà risolto.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
+      "refused_no_layouts": "Il PC ha rifiutato la richiesta di stato su {base}/result con il codice {code}. Non potrai cambiare disposizione finché il problema non sarà risolto.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
+      "no_answer_no_layouts": "Nessuna risposta alla richiesta di stato su {base}/result. Verifica la consegna dei messaggi su {base}/command e {base}/result. Non potrai cambiare disposizione finché il problema non sarà risolto.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla."
     }
   },
   "options": {

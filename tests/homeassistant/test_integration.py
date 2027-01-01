@@ -282,18 +282,103 @@ async def test_invalid_diagnostics(hass, pc):
     assert hass.states.is_state("select.desk_layout", "unavailable")
 
 
-async def test_no_answer(hass, mqtt_mock):
+@pytest.mark.parametrize("event,reason", [
+    ("silence", "nothing"), ("online", "missing_diagnostics"),
+    ("diagnostics", "missing_availability"), ("disconnect", "disconnected"),
+    ("offline", "offline"),
+])
+async def test_setup_announcement(hass, mqtt_mock, event, reason):
     flow = hass.config_entries.flow
     step = await flow.async_init(DOMAIN, context={"source": "user"},
                                  data={"device_id": "desk", "topic_prefix": DOMAIN})
-    with patch("custom_components.display2mqtt.config_flow.SETUP_TIMEOUT", .1):
+    with patch("custom_components.display2mqtt.config_flow.SETUP_TIMEOUT", .15), \
+            patch.object(mqtt, "async_publish") as publish:
+        task = asyncio.create_task(flow.async_configure(step["flow_id"], {}))
+        await asyncio.sleep(.02)
+        if event == "disconnect":
+            async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, False)
+        elif event == "diagnostics":
+            send(hass, "diagnostics", DIAG)
+        elif event != "silence":
+            send(hass, "availability", event)
+        done = await task
+        assert done["reason"] == reason
+        assert done["description_placeholders"]["base"] == BASE
+        publish.assert_not_called()
+    assert not mqtt_mock.is_active_subscription(BASE + "/result")
+
+
+@pytest.mark.parametrize("reply,description", [
+    ("busy", "refused"), ("stale", "stale"), ("silence", "no_answer"),
+    ("lost_during_publish", "disconnected"),
+    ("disconnect", "disconnected"), ("offline", "offline"), ("discovery", "discovery"),
+])
+async def test_setup_probe(hass, mqtt_mock, reply, description):
+    flow = hass.config_entries.flow
+    step = await flow.async_init(DOMAIN, context={"source": "user"},
+                                 data={"device_id": "desk", "topic_prefix": DOMAIN})
+
+    async def respond(_, topic, payload, **kwargs):
+        command = json.loads(payload)
+        if reply == "lost_during_publish":
+            connected.return_value = False
+            raise HomeAssistantError("publish failed")
+        if reply == "disconnect":
+            async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, False)
+        elif reply == "offline":
+            send(hass, "availability", "offline")
+        elif reply == "discovery":
+            send(hass, "diagnostics", dict(DIAG, discovery=True))
+            send(hass, "result", result(command))
+        elif reply != "silence":
+            send(hass, "result", result(command, reply))
+
+    with patch("custom_components.display2mqtt.config_flow.SETUP_TIMEOUT", .2), \
+            patch("custom_components.display2mqtt.config_flow.STATUS_TIMEOUT", .1), \
+            patch.object(mqtt, "is_connected", return_value=True) as connected, \
+            patch.object(mqtt, "async_publish", respond):
         task = asyncio.create_task(flow.async_configure(step["flow_id"], {}))
         await asyncio.sleep(.02)
         async_dispatcher_send(hass, MQTT_PROCESSED_SUBSCRIPTIONS, [(BASE + "/result", 1)])
         send(hass, "availability", "online")
-        send(hass, "diagnostics", DIAG)
-        assert (await task)["reason"] == "offline"
-    assert not mqtt_mock.is_active_subscription(BASE + "/result")
+        send(hass, "diagnostics", dict(DIAG, profiles=[]))
+        done = await task
+    if reply in ("disconnect", "lost_during_publish", "offline", "discovery"):
+        assert done["reason"] == description
+    else:
+        assert done["type"] == "create_entry"
+        assert done["description"] == description + "_no_layouts"
+        values = done["description_placeholders"]
+        assert values["base"] == BASE
+        if reply == "busy":
+            assert values["code"] == "busy"
+        for language in ("en", "it"):
+            path = Path(f"custom_components/display2mqtt/translations/{language}.json")
+            texts = json.loads(path.read_text())["config"]["create_entry"]
+            assert texts[description] in texts[done["description"]]
+            assert texts["no_layouts"] in texts[done["description"]]
+            assert BASE + "/result" in texts[description].format(**values)
+
+
+async def test_manual_supersedes_only_matching_discovery(hass, mqtt_mock):
+    flow = hass.config_entries.flow
+
+    async def discover(base):
+        info = MqttServiceInfo(topic=base + "/diagnostics", payload=json.dumps(DIAG), qos=1,
+                               retain=True, subscribed_topic=DOMAIN + "/+/diagnostics", timestamp=0)
+        return await flow.async_init(DOMAIN, context={"source": "mqtt"}, data=info)
+
+    await discover(BASE)
+    other = await discover(DOMAIN + "/other")
+    data = {"device_id": "desk", "topic_prefix": DOMAIN}
+    manual = await flow.async_init(DOMAIN, context={"source": "user"}, data=data)
+    assert manual.get("step_id") == "confirm"
+    assert (await discover(BASE))["reason"] == "already_in_progress"
+    duplicate = await flow.async_init(DOMAIN, context={"source": "user"}, data=data)
+    assert duplicate["reason"] == "already_in_progress"
+    flow.async_abort(manual["flow_id"])
+    assert [f["flow_id"] for f in flow.async_progress_by_handler(DOMAIN)] == [other["flow_id"]]
+    assert (await discover(BASE))["step_id"] == "confirm"
 
 
 async def test_manual_identity(hass, pc):

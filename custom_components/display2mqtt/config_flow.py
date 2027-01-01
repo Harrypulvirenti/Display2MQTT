@@ -16,6 +16,7 @@ from . import messages
 from .client import DOMAIN, PC
 
 SETUP_TIMEOUT = 10
+STATUS_TIMEOUT = 5
 RESERVED = {"unknown", "unavailable"}
 
 
@@ -34,38 +35,72 @@ def problem(data):
 
 
 async def check_pc(hass, base):
-    """Retained data can outlive a PC or a change of device ID. Ask for status."""
+    """Return (reason, profiles). Only a missing profile list blocks setup."""
     if not await mqtt.async_wait_for_mqtt_client(hass):
-        return "mqtt", []
+        return "mqtt", None
+    if not mqtt.is_connected(hass):
+        return "disconnected", None
     pc = PC(hass, base, {})
-    ready = asyncio.Event()
+    announced = asyncio.Event()
+    results_ready = asyncio.Event()
     error = None
 
     @callback
     def inspect(data):
         nonlocal error
-        error = problem(data)
+        error = error or problem(data)
         if error:
-            ready.set()
+            announced.set()
+            results_ready.set()
 
     @callback
     def changed():
-        if pc.online is False or (pc.online and pc.diagnostic and pc.subscribed):
-            ready.set()
+        nonlocal error
+        if not pc.connected:
+            error = "disconnected"
+        elif pc.online is False:
+            error = "offline"
+        if error or (pc.online and pc.diagnostic):
+            announced.set()
+        if error or pc.subscribed:
+            results_ready.set()
 
     try:
-        async with asyncio.timeout(SETUP_TIMEOUT):
-            pc.listeners.add(changed)
-            await pc.subscribe(inspect)
-            await ready.wait()
-            if error or not pc.online:
-                return error or "offline", []
-            await pc.command("status")
-            if not pc.diagnostic:
-                return "offline", []
-            return problem(pc.diagnostic), pc.diagnostic["profiles"]
-    except (TimeoutError, HomeAssistantError):
-        return "offline", []
+        try:
+            async with asyncio.timeout(SETUP_TIMEOUT):
+                pc.listeners.add(changed)
+                await pc.subscribe(inspect)
+                await announced.wait()
+        except TimeoutError:
+            if not pc.diagnostic and pc.online is None:
+                return "nothing", None
+            return ("missing_availability" if pc.online is None else "missing_diagnostics"), None
+        except HomeAssistantError:
+            return "disconnected", None
+
+        if error:
+            return error, None
+
+        # A reply tests delivery. Retain the announcement even if this fails.
+        warning = None
+        try:
+            async with asyncio.timeout(STATUS_TIMEOUT):
+                await results_ready.wait()
+                if not error:
+                    await pc.command("status")
+        except TimeoutError:
+            warning = "no_answer"
+        except HomeAssistantError as exc:
+            if exc.translation_domain == DOMAIN and exc.translation_key in messages.ERRORS:
+                warning = exc.translation_key
+            else:
+                warning = "no_answer"
+        # A failed publish can precede the connection status callback.
+        if not mqtt.is_connected(hass):
+            return "disconnected", None
+        if error:
+            return error, None
+        return warning, pc.diagnostic["profiles"]
     finally:
         pc.close()
 
@@ -80,7 +115,7 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
         except (ValueError, TypeError, KeyError, RecursionError):
             return self.async_abort(reason="invalid")
         if reason:
-            return self.async_abort(reason=reason)
+            return self.async_abort(reason=reason, description_placeholders={"base": base})
         return await self.prepare(base)
 
     async def async_step_user(self, user_input=None):
@@ -96,6 +131,11 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
             probatio.Required("device_id"): str, probatio.Required("topic_prefix", default=DOMAIN): str}))
 
     async def prepare(self, base):
+        for other in self._async_in_progress(match_context={"unique_id": base}):
+            context = other["context"]
+            if self.source != "user" or context["source"] != "mqtt" or context.get("checking"):
+                return self.async_abort(reason="already_in_progress")
+            self.hass.config_entries.flow.async_abort(other["flow_id"])
         await self.async_set_unique_id(base)
         self._abort_if_unique_id_configured()
         self.base = base
@@ -106,14 +146,22 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self.async_show_form(step_id="confirm", data_schema=probatio.Schema({}),
                                         description_placeholders={"pc": self.base})
+        self.context["checking"] = True
         reason, profiles = await check_pc(self.hass, self.base)
-        if reason:
-            return self.async_abort(reason=reason)
+        values = {"base": self.base}
+        if profiles is None:
+            return self.async_abort(reason=reason, description_placeholders=values)
+        description = reason
+        if reason and reason not in ("stale", "no_answer"):
+            values["code"] = reason
+            description = "refused"
+        if not profiles:
+            description = f"{description}_no_layouts" if description else "no_layouts"
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
             title=self.base.rsplit("/", 1)[1], data={"base": self.base},
             options={"layouts": initial_labels(profiles)},
-            description=None if profiles else "no_layouts",
+            description=description, description_placeholders=values,
         )
 
     @staticmethod

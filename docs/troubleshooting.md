@@ -27,6 +27,9 @@ before saving again.
 
 ## Home Assistant
 
+If the PC connects but setup stops or finishes with a warning, follow
+[the setup checks](home-assistant.md#troubleshoot-setup) for the topic or refusal code shown.
+
 | What you see | Likely reason | What to do |
 | --- | --- | --- |
 | Cannot reach the broker. Check the address and port. | The PC cannot reach that address. | Check that the broker is running and the address works from this PC. |
