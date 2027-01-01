@@ -104,8 +104,8 @@ separate sign-in for this PC ready. Ask whoever manages the broker if unsure.
    before entering your password.
 3. Check **Device name**. Give each PC a different name, such as `desk-pc`.
    Enter **User name**, choose **Add password**, then type your password.
-4. Choose **Test connection**. This checks sign-in and listening for commands.
-   It cannot tell if the PC can send updates. [If the test fails](tray.md#change-a-connection).
+4. Choose **Test connection**. This checks that the broker accepts the connection
+   and command subscriptions. It does not test message delivery in either direction. [If the test fails](tray.md#change-a-connection).
 5. Choose **Save and continue**. If asked to grant access here or in the next step,
    check the profiles before choosing **Continue**.
 6. On **Access**, allow only tested layouts. Home Assistant switches without asking.

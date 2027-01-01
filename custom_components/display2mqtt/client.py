@@ -29,6 +29,7 @@ class PC:
         self.base = base
         self.device = base.rsplit("/", 1)[1]
         self.layouts = layouts
+        self.connected = True
         self.online = None
         self.diagnostic = None
         self.on_diagnostics = None
@@ -46,7 +47,7 @@ class PC:
 
     @callback
     def results_ready(self):
-        if not self.closed:
+        if self.connected and not self.closed and not self.subscribed:
             self.subscribed = True
             self.notify()
 
@@ -57,8 +58,11 @@ class PC:
             self.cleanup.callback(await mqtt.async_subscribe(
                 self.hass, f"{self.base}/{topic}", self.receive, qos=1, encoding=None))
 
-        self.cleanup.callback(mqtt.async_on_subscribe_done(
-            self.hass, f"{self.base}/result", 1, self.results_ready))
+        # HA combines pending subscriptions at the highest requested QoS and
+        # reports completion for that exact (topic, QoS) pair.
+        for qos in (1, 2):
+            self.cleanup.callback(mqtt.async_on_subscribe_done(
+                self.hass, f"{self.base}/result", qos, self.results_ready))
 
     @callback
     def close(self):
@@ -69,6 +73,7 @@ class PC:
 
     @callback
     def connection(self, connected):
+        self.connected = connected
         if not connected:
             self.received.clear()
             self.online = self.subscribed = False

@@ -1174,6 +1174,67 @@ fn short_window_keeps_controls_visible() {
 }
 
 #[test]
+fn broker_success_shows_both_lines_at_every_scale() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    // Render an unconstrained reference at the same origin, outside the scroll view.
+    let source = format!(
+        r#"{}
+        if !root.tested: Text {{
+            x: 576px; y: 287px; width: 350px; height: 80px;
+            text: "✓  Connected and signed in.\nMessage delivery was not tested.";
+            color: root.good; font-size: 13px; vertical-alignment: center;
+        }}
+    }}"#,
+        crate::PREVIEW.trim_end().strip_suffix('}').unwrap()
+    );
+    let w = crate::compile(&source)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    for key in ["page", "edit-mode"] {
+        w.set_property(key, crate::view::text("home")).unwrap();
+    }
+    for key in ["editing", "encrypted"] {
+        w.set_property(key, true.into()).unwrap();
+    }
+    w.show().unwrap();
+    for percent in [100, 125, 150, 175, 200] {
+        let scale = |v: usize| v * percent / 100;
+        let width = scale(930);
+        window.dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: percent as f32 / 100.,
+        });
+        window.set_size(PhysicalSize::new(width as u32, scale(590) as u32));
+        let render = |tested: bool| {
+            w.set_property("tested", tested.into()).unwrap();
+            let mut pixels = vec![Rgb8Pixel::default(); width * scale(590)];
+            window.request_redraw();
+            assert!(window.draw_if_needed(|r| {
+                r.render(&mut pixels, width);
+            }));
+            pixels
+        };
+        let expected = render(false);
+        let actual = render(true);
+        for (top, bottom) in [(300, 327), (327, 354)] {
+            let mut ink = 0;
+            for y in scale(top)..scale(bottom) {
+                let range = y * width + scale(570)..y * width + scale(875);
+                ink += expected[range.clone()].iter().filter(|p| p.r < 200).count();
+                assert!(
+                    expected[range.clone()] == actual[range],
+                    "text mismatch at {percent}% row {y}"
+                );
+            }
+            assert!(ink > 100, "missing line at {percent}%");
+        }
+    }
+}
+
+#[test]
 fn broker_failure_and_scrollbar_use_visible_space() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
