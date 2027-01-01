@@ -1047,6 +1047,7 @@ impl App {
             .create()?;
         #[cfg(windows)]
         view::system_theme(&w)?;
+        w.set_property("symbol", view::product_icon()?.into())?;
         w.set_property("profile", view::text(name))?;
         let weak = Rc::downgrade(self);
         w.set_callback("answer", move |args| {

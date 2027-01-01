@@ -35,6 +35,9 @@ pub fn quit_label(s: &Snapshot) -> &'static str {
         None => crate::text::QUIT_UNKNOWN,
     }
 }
+pub fn product_icon() -> Result<slint::Image, slint::LoadImageError> {
+    slint::Image::load_from_svg_data(include_bytes!("icon.svg"))
+}
 fn indicator(s: &Snapshot) -> &'static str {
     if !s.warning.is_empty()
         || matches!(&s.settings, Settings::Loaded(doc) if crate::status::missing_password(doc))
@@ -209,7 +212,7 @@ pub fn bind(
         (
             "symbol",
             if preview {
-                slint::Image::load_from_svg_data(include_bytes!("icon.svg"))?.into()
+                product_icon()?.into()
             } else {
                 icon(indicator(s))?.into()
             },

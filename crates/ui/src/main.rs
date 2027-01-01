@@ -27,6 +27,12 @@ fn compile(source: &str) -> Result<slint_interpreter::CompilationResult, String>
         include_str!("theme.slint"),
         include_str!("text/english.slint")
     );
+    // Expose the actual Window.icon binding to the headless interpreter tests.
+    #[cfg(test)]
+    let source = source.replace(
+        "inherits Window {",
+        "inherits Window { out property <image> observed-icon: root.icon;",
+    );
     let task = compiler.build_from_source(source, Default::default());
     let Poll::Ready(result) = std::pin::pin!(task).poll(&mut Context::from_waker(Waker::noop()))
     else {
@@ -128,6 +134,7 @@ fn notice(
         .create()?;
     #[cfg(all(windows, not(feature = "pictures")))]
     view::system_theme(&dialog)?;
+    dialog.set_property("symbol", view::product_icon()?.into())?;
     dialog.set_property("message", slint::SharedString::from(message).into())?;
     Ok(dialog)
 }

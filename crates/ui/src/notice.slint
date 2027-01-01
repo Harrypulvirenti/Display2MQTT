@@ -2,6 +2,8 @@ import { Palette } from "std-widgets.slint";
 
 export component Notice inherits Window {
     title: "Display2MQTT";
+    in property <image> symbol;
+    icon: root.symbol;
     width: 430px; height: 110px;
     in property <string> message;
     in property <bool> dark: Palette.color-scheme == ColorScheme.dark;

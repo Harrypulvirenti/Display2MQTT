@@ -2,6 +2,8 @@ import { Palette } from "std-widgets.slint";
 
 export component Question inherits Window {
     title: Words.keep-this-layout;
+    in property <image> symbol;
+    icon: root.symbol;
     always-on-top: true;
     width: 430px; height: 215px;
     in property <bool> dark: Palette.color-scheme == ColorScheme.dark;

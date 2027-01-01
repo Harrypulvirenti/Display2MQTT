@@ -261,6 +261,9 @@ Pending Windows 11 checks for the maintainer. Use the existing recovery precauti
    once with the window minimised. Check focus, a single instance, both click actions, icons on both taskbar
    themes, keyboard use, Narrator and 100–200% scaling. Compare idle CPU, private memory and child starts
    with the panel open and closed.
+   In light and dark mode, check the product icon on the title bar of the main window, confirmation
+   question and notice, on the taskbar and in Alt+Tab. Check the Start menu shortcut, Installed apps
+   and display2mqtt-ui.exe in Explorer. These icon checks have not yet run on Windows.
 2. Switch away from the output holding the panel with another program focused. Check the on-top question on
    the new primary, including mixed DPI. Try Keep, Undo, unanswered expiry, closing the tray and terminating
    just the UI during the question. Verify restoration on every unanswered run. Confirm that `--quit`

@@ -97,6 +97,7 @@ export component Preview inherits Window {
     in property <bool> can-register;
     in property <bool> registered;
     in property <image> symbol;
+    icon: root.symbol;
     callback perform(string, string);
     in property <[{live:bool,tech:string,monitor:string,resolution:string,rate:string,main:bool}]> outputs;
     in property <bool> compact;
