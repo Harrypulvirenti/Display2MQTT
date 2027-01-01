@@ -176,6 +176,10 @@ def problems(root):
             yield "Review a file name or link"
             continue
         data = path.read_bytes()
+        # Only the reviewed ICO regenerated from icon.svg by product_ico_matches_svg.
+        if name == "crates/ui/src/icon.ico" and hashlib.sha256(data).hexdigest() == (
+                "67d425f31a8c0e236407dc3f634d039ab926ca981ff49af2436b7cfcd8a919c2"):
+            continue
         if path.suffix.lower() == ".png":
             if not clean_png(data):
                 yield f"{name}: unexpected picture metadata or invalid PNG"

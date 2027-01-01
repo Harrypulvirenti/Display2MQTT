@@ -932,6 +932,22 @@ fn create(
     Ok((app, rx))
 }
 #[cfg(windows)]
+fn select_backend() {
+    // Supply the taskbar icon at creation. Once the window exists, Slint
+    // sets both ICON_SMALL and ICON_BIG.
+    use slint::winit_030::winit::{
+        platform::windows::{IconExtWindows, WindowAttributesExtWindows},
+        window::Icon,
+    };
+    let icon = Icon::from_resource(1, None).ok();
+    // If explicit selection fails, let Slint choose its usual fallback
+    // when the first window is created.
+    let _ = slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(move |attrs| attrs.with_taskbar_icon(icon.clone()))
+        .select();
+}
+
+#[cfg(windows)]
 pub fn run(quiet: bool) -> Result<()> {
     use crate::instance::{self, Start};
     let dir = display2mqtt_windows::state_dir(true);
@@ -946,11 +962,13 @@ pub fn run(quiet: bool) -> Result<()> {
         Err(error) => {
             let message = crate::startup_error(error.kind());
             if !quiet {
+                select_backend();
                 notice(message)?.run()?;
             }
             return Err(message.into());
         }
     };
+    select_backend();
     let tray = compile(crate::TRAY)?
         .component("Tray")
         .ok_or("missing tray")?
@@ -1047,6 +1065,7 @@ impl App {
             .create()?;
         #[cfg(windows)]
         view::system_theme(&w)?;
+        w.set_property("symbol", view::product_icon()?.into())?;
         w.set_property("profile", view::text(name))?;
         let weak = Rc::downgrade(self);
         w.set_callback("answer", move |args| {

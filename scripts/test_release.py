@@ -15,7 +15,7 @@ from local_data import check_local_data
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/tooling"))
-from test_build_windows import image
+from test_build_windows import image, stage_ui_image, ui_image
 
 PROGRAMS = ("display2mqtt.exe", "display2mqtt-launcher.exe", "display2mqtt-ui.exe")
 ARCHIVE = "Display2MQTT-1.2.3-windows-x86_64.zip"
@@ -90,8 +90,13 @@ class Release(unittest.TestCase):
         self.stage.mkdir()
         (self.stage / NOTICES).write_bytes(b"Synthetic licence notice\r\n")
         self.out = self.root / "release"
-        for index, name in enumerate(PROGRAMS):
+        for index, name in enumerate(PROGRAMS[:2]):
             self.put(name, image(subsystem=2 if index else 3) + bytes([index]))
+        self.put(PROGRAMS[2], stage_ui_image(self.root))
+
+    def test_rejects_ui_without_icon(self):
+        self.put(PROGRAMS[2], image(subsystem=2))
+        self.package("missing icon resource directory")
 
     def put(self, name, data, version="1.2.3", commit="a" * 40):
         (self.stage / name).write_bytes(data)
@@ -213,9 +218,12 @@ class Release(unittest.TestCase):
     def test_verifies_every_image(self):
         for name in PROGRAMS:
             with self.subTest(name=name):
-                self.put(name, image(b"unapproved.dll", 3 if name == PROGRAMS[0] else 2))
-                self.package("invalid Windows build")
-                self.put(name, image(subsystem=3 if name == PROGRAMS[0] else 2))
+                original = (self.stage / name).read_bytes()
+                data = (ui_image((self.root / "crates/ui/src/icon.ico").read_bytes(), name=b"unapproved.dll")
+                        if name == PROGRAMS[2] else image(b"unapproved.dll", 3 if name == PROGRAMS[0] else 2))
+                self.put(name, data)
+                self.package("unexpected DLL")
+                self.put(name, original)
 
     def test_missing_notices(self):
         (self.stage / NOTICES).unlink()

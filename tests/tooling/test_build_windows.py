@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 import re
 import shutil
-from struct import pack_into
+from struct import pack, pack_into, unpack_from
 import subprocess
 import sys
 import tempfile
@@ -116,7 +116,7 @@ class BuildTests(unittest.TestCase):
             (root / "lib/libstd-test.rlib").touch()
             release = root / "target/x86_64-pc-windows-msvc/release"
             release.mkdir(parents=True)
-            data = image(subsystem=2)
+            data = stage_ui_image(root)
             (release / "display2mqtt-ui.exe").write_bytes(data)
             result = self.run_build(root, installed=True, ui=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -144,7 +144,72 @@ def image(name=b"KERNEL32.dll", subsystem=3):
     return data
 
 
+def stage_ui_image(root):
+    icon = root / "crates/ui/src/icon.ico"
+    icon.parent.mkdir(parents=True)
+    shutil.copy(SCRIPTS.parent / "crates/ui/src/icon.ico", icon)
+    return ui_image(icon.read_bytes())
+
+
+def ui_image(ico, group_id=1, name=b"KERNEL32.dll"):
+    # Synthetic PE with the group and images in a second section.
+    resources = bytearray()
+    base = 8192
+    group = bytearray(ico[:6])
+    images = {}
+    for i in range(8):
+        entry, offset = unpack_from("<12sI", ico, 6 + 16 * i)
+        length, = unpack_from("<I", entry, 8)
+        group.extend(entry + pack("<H", i + 1))
+        images[i + 1] = {0: ico[offset:offset + length]}
+
+    def append(node):
+        start = len(resources)
+        if isinstance(node, dict):
+            resources.extend(pack("<14xH", len(node)) + bytes(8 * len(node)))
+            for i, (key, child) in enumerate(node.items()):
+                ptr = append(child)
+                pack_into("<II", resources, start + 16 + 8 * i, key, ptr)
+            return start | 0x80000000
+        resources.extend(pack("<II8x", base + start + 16, len(node)) + node)
+        return start
+
+    append({3: images, 14: {group_id: {0: group}}})
+    data = image(name, subsystem=2)
+    pack_into("<H", data, 128 + 6, 2)
+    pack_into("<II", data, 152 + 128, base, len(resources))
+    pack_into("<IIII", data, 152 + 240 + 40 + 8, len(resources), base, len(resources), len(data))
+    return data + resources
+
+
 class VerifyTests(unittest.TestCase):
+    def test_ui_requires_reference_icon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "display2mqtt-ui.exe"
+            exe.write_bytes(stage_ui_image(Path(tmp)))
+            result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("icon", result.stderr)
+
+    def test_ui_icon_resources(self):
+        icon = SCRIPTS.parent / "crates/ui/src/icon.ico"
+        ico = icon.read_bytes()
+        valid = ui_image(ico)
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "display2mqtt-ui.exe"
+            # Missing directory, wrong group ordinal, changed PNG and dangling image id.
+            corrupt = valid.copy()
+            corrupt[valid.index(b"IDAT") + 4] ^= 1
+            dangling = valid.copy()
+            dangling[-2] = 99
+            for data in (image(subsystem=2), ui_image(ico, group_id=2), corrupt, dangling):
+                exe.write_bytes(data)
+                result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe, icon],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("icon", result.stderr)
+
     def verify(self, data, expected):
         with tempfile.NamedTemporaryFile() as exe:
             exe.write(data)
@@ -171,7 +236,8 @@ class VerifyTests(unittest.TestCase):
                 for subsystem in (wrong, 0):
                     with self.subTest(name=name, subsystem=subsystem):
                         exe.write_bytes(image(subsystem=subsystem))
-                        result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe],
+                        icon = [SCRIPTS.parent / "crates/ui/src/icon.ico"] if name == "display2mqtt-ui.exe" else []
+                        result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe, *icon],
                                                 capture_output=True, text=True)
                         self.assertEqual(result.returncode, 1)
                         self.assertIn("subsystem", result.stderr)
@@ -179,15 +245,17 @@ class VerifyTests(unittest.TestCase):
     def test_ui_imports_are_scoped_and_size_is_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:
             ui = Path(tmp) / "display2mqtt-ui.exe"
+            icon = SCRIPTS.parent / "crates/ui/src/icon.ico"
             for name, size, expected in [(b"dwrite.dll", 20000000, 0),
                                          (b"dwrite.dll", 20000001, 1),
-                                         (b"other.dll", 1024, 1),
-                                         (b"ucrtbase.dll", 1024, 1)]:
+                                         (b"other.dll", None, 1),
+                                         (b"ucrtbase.dll", None, 1)]:
                 with self.subTest(name=name, size=size):
                     with ui.open("wb") as file:
-                        file.write(image(name, 2))
-                        file.truncate(size)
-                    result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", ui],
+                        file.write(ui_image(icon.read_bytes(), name=name))
+                        if size:
+                            file.truncate(size)
+                    result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", ui, icon],
                                             capture_output=True, text=True)
                     self.assertEqual(result.returncode, expected, result.stderr)
             self.verify(image(b"dwrite.dll"), 1)

@@ -1426,3 +1426,54 @@ fn connection_review_copy_ends_with_the_edit() {
         );
     }
 }
+
+#[test]
+fn product_icon_is_reused_on_refresh() {
+    let h = Harness::new();
+    h.read_setup();
+    h.app.open("home").unwrap();
+    let main = h.app.window().unwrap();
+    let refresh = || {
+        h.app.update().unwrap();
+        let Value::Image(icon) = main.get_property("observed-icon").unwrap() else {
+            panic!("missing main window icon");
+        };
+        icon
+    };
+    assert_eq!(refresh(), refresh());
+}
+
+#[test]
+fn product_icon_on_all_three_windows() {
+    let h = Harness::new();
+    h.read_setup();
+    h.app.open("home").unwrap();
+    let main = h.app.window().unwrap();
+    let notice = notice("Example").unwrap();
+    h.press("profile");
+    h.until(5, || h.app.prompt.borrow().is_some());
+    let question = h
+        .app
+        .prompt
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .window
+        .clone_strong();
+    h.app.answer(false);
+    h.until(6, || !h.app.busy.get());
+    let expected = slint::Image::load_from_svg_data(include_bytes!("icon.svg"))
+        .unwrap()
+        .to_rgba8()
+        .unwrap();
+    for (name, window) in [("main", main), ("question", question), ("notice", notice)] {
+        let Value::Image(icon) = window.get_property("observed-icon").unwrap() else {
+            panic!("missing {name} icon");
+        };
+        assert!(
+            icon.to_rgba8()
+                .is_some_and(|p| p.as_bytes() == expected.as_bytes()),
+            "{name}"
+        );
+    }
+}

@@ -29,7 +29,55 @@ UI_SYSTEM = {
 }
 
 
-def imports(data, subsystem):
+def verify_icon(resources, base, ico):
+    # PE resource directories are indexed by type, id and language. Directory
+    # offsets are relative to the root, but leaf data addresses are RVAs.
+    def directory(offset, children=True):
+        named, count = struct.unpack_from("<HH", resources, offset + 12)
+        entries = {}
+        for i in range(count):
+            key, ptr = struct.unpack_from("<II", resources, offset + 16 + 8 * (named + i))
+            if bool(ptr >> 31) != children or key in entries:
+                raise ValueError("invalid resource directory entry")
+            entries[key] = ptr & 0x7fffffff
+        return entries
+
+    def payload(offset):
+        languages = directory(offset, children=False)
+        if len(languages) != 1:
+            raise ValueError("expected one icon language")
+        address, size = struct.unpack_from("<II", resources, next(iter(languages.values())))
+        start = address - base
+        if start < 0 or start + size > len(resources):
+            raise ValueError("icon outside resource directory")
+        return resources[start:start + size]
+
+    types = directory(0)
+    if 14 not in types or 3 not in types:
+        raise ValueError("missing icon group or images")
+    groups, images = directory(types[14]), directory(types[3])
+    sizes = (16, 20, 24, 32, 40, 48, 64, 256)
+    if set(groups) != {1} or len(images) != len(sizes):
+        raise ValueError("expected icon group 1 and eight images")
+    group = payload(groups[1])
+    header = struct.pack("<HHH", 0, 1, len(sizes))
+    if len(group) != 6 + 14 * len(sizes) or group[:6] != header or ico[:6] != header:
+        raise ValueError("invalid icon group")
+    for i, size in enumerate(sizes):
+        entry = 6 + 16 * i
+        length, offset = struct.unpack_from("<II", ico, entry + 8)
+        width = size % 256
+        expected = struct.pack("<BBBBHHI", width, width, 0, 0, 1, 32, length)
+        info, ident = struct.unpack_from("<12sH", group, 6 + 14 * i)
+        if info != expected or ident not in images:
+            raise ValueError(f"invalid {size}px icon entry")
+        png = payload(images.pop(ident))
+        if (len(png) != length or png != ico[offset:offset + length]
+                or struct.unpack_from(">II", png, 16) != (size, size)):
+            raise ValueError(f"wrong {size}px icon pixels")
+
+
+def imports(data, subsystem, icon=None):
     def read(fmt, offset):
         return struct.unpack_from("<" + fmt, data, offset)
 
@@ -56,7 +104,16 @@ def imports(data, subsystem):
             delta = rva - start
             if 0 <= delta < min(virtual_size, length) and offset + length <= len(data):
                 return offset + delta, offset + length
-        raise ValueError("unmapped import address")
+        raise ValueError("unmapped PE address")
+
+    if icon is not None:
+        rva, length = read("II", opt + 128)
+        if not rva or not length:
+            raise ValueError("missing icon resource directory")
+        pos, end = section(rva)
+        if pos + length > end:
+            raise ValueError("truncated resource directory")
+        verify_icon(data[pos:pos + length], rva, icon.read_bytes())
 
     # IMAGE_LOAD_CONFIG_DIRECTORY64.DependentLoadFlags (winnt.h).
     if directories <= 10:
@@ -93,7 +150,11 @@ if __name__ == "__main__":
         ui = exe.name == "display2mqtt-ui.exe"
         if ui and exe.stat().st_size > 20_000_000:
             raise ValueError("UI exceeds 20 MB")
-        dlls = imports(exe.read_bytes(), 2 if ui or exe.name == "display2mqtt-launcher.exe" else 3)
+        subsystem = 2 if ui or exe.name == "display2mqtt-launcher.exe" else 3
+        icon = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+        if ui and icon is None:
+            raise ValueError("UI requires a reference icon")
+        dlls = imports(exe.read_bytes(), subsystem, icon)
         for dll in dlls:
             if dll not in SYSTEM and not (ui and dll in UI_SYSTEM):
                 raise ValueError(f"unexpected DLL {dll!r}")

@@ -119,7 +119,11 @@ else
     fi
 fi
 for exe in $programs; do
-    "$python" ./scripts/verify-windows.py "$release/$exe"
+    if [ "$exe" = display2mqtt-ui.exe ]; then
+        "$python" ./scripts/verify-windows.py "$release/$exe" crates/ui/src/icon.ico
+    else
+        "$python" ./scripts/verify-windows.py "$release/$exe"
+    fi
 done
 if [ "$out" != "$release" ]; then
     mkdir -p "$out"
