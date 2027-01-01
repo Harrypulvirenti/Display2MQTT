@@ -262,7 +262,7 @@ export component Preview inherits Window {
             property <length> method-top: self.test-top + 52px;
             property <length> access-top: root.access ? 0px : self.method-top + 183px;
             function reveal-result() {
-                if self.visible-height > 0px && (self.failed || root.tested || self.mode-action) {
+                if self.visible-height > 0px && (self.failed || root.tested || root.choosing-port) {
                     self.reveal(root.choosing-port ? 218px : self.test-top);
                     self.reveal(168px);
                 }

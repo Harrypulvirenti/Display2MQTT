@@ -1564,6 +1564,14 @@ fn connection_feedback_stays_beside_the_value() {
         (170..182).any(|y| (417..475).any(|x| wrapped[y * 930 + x].r == 255)),
         "long prefix must wrap"
     );
+    w.set_property("encrypted", false.into()).unwrap();
+    window.set_size(PhysicalSize::new(930, 440));
+    let _ = render();
+    assert_eq!(
+        w.get_property("broker-offset").unwrap(),
+        0.into(),
+        "opening a saved connection must leave both identifiers visible"
+    );
 }
 
 #[test]
