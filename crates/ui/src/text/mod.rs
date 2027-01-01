@@ -72,9 +72,9 @@ pub const PAUSE: &str = "Pause Home Assistant control";
 pub const RESUME: &str = "Resume Home Assistant control";
 pub const UNKNOWN: &str = "Unknown";
 pub const ANONYMOUS: &str = "Anonymous";
-pub const STORED: &str = "Stored securely in Windows";
-pub const NOT_STORED: &str = "No password stored";
-pub const STORAGE_UNKNOWN: &str = "Password status unavailable";
+pub const STORED: &str = "Saved";
+pub const NOT_STORED: &str = "Not set";
+pub const STORAGE_UNKNOWN: &str = "Couldn’t check the saved password.";
 pub const ON: &str = "On";
 pub const OFF: &str = "Off";
 pub const SIGN_IN_UNKNOWN: &str = "Sign-in status unavailable.";
@@ -212,12 +212,12 @@ pub const CHECK_PORT: &str = "Enter a port from 1 to 65535.";
 pub const CHECK_USER: &str = "Enter a user name for this password.";
 pub const CHECK_INPUT: &str = "Check the settings and try again.";
 
-pub const REMOVE_ON_SAVE: &str = "Password will be removed";
+pub const REMOVE_ON_SAVE: &str = "Will be removed when you save";
 pub const TYPE_PASSWORD: &str = "Type or paste your password";
-pub const ENTERED: &str = "Password entered";
+pub const ENTERED: &str = "Entered, not saved";
 pub const REMOVE_HELP: &str = "Removing the password also clears the user name.";
 
-pub const OPTIONAL: &str = "Optional";
+pub const PASSWORD_CLEARED: &str = "Password cleared. Enter it again.";
 
 pub const PASSWORD_BUSY: &str =
     "Another program is changing a saved password. Wait a few seconds and try again.";

@@ -38,7 +38,7 @@ still run. See [broker permissions](mqtt.md#credentials).
 ## What stays on the PC
 
 Windows Credential Manager holds the saved password for your Windows
-account and device name. Other programs running as you may read it.
+account and device ID. Other programs running as you may read it.
 Keep your settings, backups, logs and recovery files private. They can
 identify your PC, displays or network. [Removal](installation.md#remove)
 keeps these by default. [Report a security problem privately](../SECURITY.md).

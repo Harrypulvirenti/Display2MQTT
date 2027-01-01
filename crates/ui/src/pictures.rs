@@ -138,6 +138,16 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         "home-tested",
         "home-failed",
         "home-plain",
+        "home-port",
+        "home-port-encrypted",
+        "home-device-copied",
+        "home-discovery",
+        "home-copied",
+        "home-copy-failed",
+        "home-device-copy-failed",
+        "setup-entered",
+        "setup-plain",
+        "setup-tested",
         "home-conflict",
         "home-confirm",
         "home-restart",
@@ -506,9 +516,8 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                 let step = match *name {
                     "setup-active" | "setup-displays" => Stage::Create,
                     "setup-single" | "setup-equal" | "setup-profiles" => Stage::Profiles,
-                    "setup-broker" | "setup-grants" | "setup-failed" | "setup-conflict" => {
-                        Stage::Broker
-                    }
+                    "setup-broker" | "setup-grants" | "setup-failed" | "setup-conflict"
+                    | "setup-entered" | "setup-plain" | "setup-tested" => Stage::Broker,
                     "setup-access" | "setup-access-saved" => Stage::Access,
                     "setup-startup" | "setup-startup-saved" => Stage::Startup,
                     "setup-ready" | "setup-local" => Stage::Ready,
@@ -591,7 +600,28 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                                 json!({"PC only":{},"Other computer":{},"Both":{}});
                         }
                     }
+                    if let crate::status::Settings::Loaded(doc) = &mut sample.settings {
+                        let d = std::sync::Arc::make_mut(doc);
+                        if matches!(*name, "home-plain" | "home-port-encrypted") {
+                            d["effective_mqtt"]["tls"] = json!(false);
+                            d["effective_mqtt"]["port"] = json!(1883);
+                            d["settings"]["mqtt"] = d["effective_mqtt"].clone();
+                        }
+                        if *name == "home-long" {
+                            d["effective_mqtt"]["topic_prefix"] = json!(
+                                "building/floor/office/large-displays/desk-with-two-connected-screens"
+                            );
+                            d["settings"]["mqtt"]["topic_prefix"] =
+                                d["effective_mqtt"]["topic_prefix"].clone();
+                        }
+                        if *name == "home-discovery" {
+                            d["settings"]["mqtt"]["discovery"] = json!({"enabled":true});
+                        }
+                    }
                     let mut e = crate::editor::Editor::new(&sample).unwrap();
+                    if stage == "broker" {
+                        e.edit("device", "gaming-pc");
+                    }
                     if page == "manage" {
                         e.mode = "manage";
                         if !name.starts_with("manage") {
@@ -599,7 +629,13 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     match *name {
-                        "home-tested" | "setup-grants" => {
+                        "home-port-encrypted" => e.edit("encrypt", ""),
+                        "setup-entered" => {
+                            e.edit("user", "desktop");
+                            e.edit("replace", "");
+                            e.edit("key", "fixture");
+                        }
+                        "home-tested" | "setup-tested" | "setup-grants" => {
                             e.dirty = true;
                             let _=e.run("test",|_,_|Ok(json!({"reachable":true,"login":true,"subscribe":true,"publish":"unverified","tls":"verified"})));
                             if *name == "setup-grants" {
@@ -607,11 +643,15 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                                 e.failed(reason);
                             }
                         }
-                        "home-plain" | "home-failed" | "setup-failed" => {
+                        "home-port" | "setup-plain" | "home-failed" | "setup-failed" => {
+                            if *name == "home-port" {
+                                e.edit("port", "8884");
+                                e.edit("user", "");
+                            }
                             let _ = e.run("test", |_, _| Ok(json!({"code":"tls_failed"})));
                             e.dirty = true;
                             e.failed(crate::text::TLS_FAILED);
-                            if *name == "home-plain" {
+                            if matches!(*name, "setup-plain" | "home-port") {
                                 e.edit("plain", "")
                             }
                         }
@@ -656,8 +696,16 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         _ => {}
                     }
                     e.bind(&w)?;
-                    if *name == "home-access" {
-                        w.set_property("broker-offset", (-135).into())?;
+                    let copy = match *name {
+                        "home-copied" => "copy-prefix",
+                        "home-device-copied" => "copy-device",
+                        "home-copy-failed" => "prefix-failed",
+                        "home-device-copy-failed" => "device-failed",
+                        _ => "",
+                    };
+                    w.set_property("copy-state", view::text(copy))?;
+                    if matches!(*name, "home-access" | "home-names" | "home-discovery") {
+                        w.set_property("broker-offset", (-270).into())?;
                     }
                 }
                 w.show()?;
@@ -705,7 +753,27 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         slint_interpreter::Value::Number(0.)
                     );
                 }
-                if !stage.is_empty() {
+                if page == "home" {
+                    frame(
+                        100,
+                        (930, 440),
+                        &format!("tray-27/window-{name}-short-{theme}"),
+                    )?;
+                    if !name.starts_with("contrast") {
+                        view::theme(&w, Some(contrast(dark)))?;
+                        frame(
+                            100,
+                            size,
+                            &format!("tray-27/window-{name}-contrast-{theme}"),
+                        )?;
+                        frame(
+                            100,
+                            (930, 440),
+                            &format!("tray-27/window-{name}-short-contrast-{theme}"),
+                        )?;
+                        view::theme(&w, None)?;
+                    }
+                } else if !stage.is_empty() {
                     frame(
                         200,
                         (930, 440),
@@ -725,7 +793,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         | "home-failed"
                         | "long-about"
                 ) {
-                    if !compact {
+                    if !compact && page != "home" {
                         frame(
                             200,
                             (930, 460),
@@ -1181,7 +1249,7 @@ fn broker_success_shows_both_lines_at_every_scale() {
     let source = format!(
         r#"{}
         if !root.tested: Text {{
-            x: 576px; y: 287px; width: 350px; height: 80px;
+            x: 576px; y: 312px; width: 350px; height: 80px;
             text: "✓  Connected and signed in.\nMessage delivery was not tested.";
             color: root.good; font-size: 13px; vertical-alignment: center;
         }}
@@ -1219,7 +1287,7 @@ fn broker_success_shows_both_lines_at_every_scale() {
         };
         let expected = render(false);
         let actual = render(true);
-        for (top, bottom) in [(300, 327), (327, 354)] {
+        for (top, bottom) in [(325, 352), (352, 379)] {
             let mut ink = 0;
             for y in scale(top)..scale(bottom) {
                 let range = y * width + scale(570)..y * width + scale(875);
@@ -1251,6 +1319,7 @@ fn broker_failure_and_scrollbar_use_visible_space() {
         ("edit-state", "failed"),
         ("edit-message", crate::text::TLS_FAILED),
         ("probe-error", crate::text::TLS_FAILED),
+        ("copy-state", "copy-prefix"),
     ] {
         w.set_property(key, crate::view::text(value)).unwrap();
     }
@@ -1266,12 +1335,28 @@ fn broker_failure_and_scrollbar_use_visible_space() {
     }));
     let white = |x: usize, y: usize| pixels[y * 930 + x].r == 255;
     assert!(
-        (311..346).any(|y| (574..870).any(|x| white(x, y))),
+        !(30..58).any(|y| (620..870).any(|x| white(x, y))),
+        "feedback belongs on the button"
+    );
+    assert!(
+        (376..412).any(|y| (574..870).any(|x| white(x, y))),
         "no error next to test"
     );
     assert!(
         (878..894).any(|x| (147..180).all(|y| white(x, y))),
         "missing contrast thumb"
+    );
+    window.set_size(PhysicalSize::new(930, 440));
+    window.request_redraw();
+    assert!(window.draw_if_needed(|r| {
+        r.render(&mut pixels[..930 * 440], 930);
+    }));
+    let slint_interpreter::Value::Number(offset) = w.get_property("broker-offset").unwrap() else {
+        panic!()
+    };
+    assert!(
+        offset + 418. <= 371. && offset + 274. >= 106.,
+        "warning and error must both fit, offset {offset}"
     );
 }
 
@@ -1341,5 +1426,296 @@ fn setup_emergency_works_on_every_short_busy_page() {
         w.window()
             .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
         assert_eq!(clicks.get(), 2 * i + 2);
+    }
+}
+
+#[test]
+fn connection_keyboard_reaches_copy_and_both_methods() {
+    use crate::view::text;
+    use slint_interpreter::Value;
+    headless();
+    let w = crate::compile(crate::PREVIEW)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    for (name, value) in [
+        ("page", "home"),
+        ("edit-mode", "home"),
+        ("stage", "broker"),
+        ("device", "desk"),
+        ("topic-prefix", "custom"),
+    ] {
+        w.set_property(name, text(value)).unwrap();
+    }
+    w.set_property("editing", true.into()).unwrap();
+    w.set_property("encrypted", true.into()).unwrap();
+    let calls = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = calls.clone();
+    w.set_callback("perform", move |args| {
+        if let [Value::String(action), Value::String(value)] = args {
+            record
+                .borrow_mut()
+                .push((action.to_string(), value.to_string()));
+        }
+        Value::Void
+    })
+    .unwrap();
+    w.show().unwrap();
+    w.window().set_size(slint::LogicalSize::new(930., 440.));
+    for _ in 0..32 {
+        for key in [slint::platform::Key::Tab, slint::platform::Key::Return] {
+            w.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            w.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        }
+        if calls
+            .borrow()
+            .contains(&("discovery".into(), "mqtt".into()))
+        {
+            break;
+        }
+    }
+    for (action, value) in [
+        ("copy-device", ""),
+        ("copy-prefix", ""),
+        ("test", ""),
+        ("discovery", "integration"),
+        ("discovery", "mqtt"),
+    ] {
+        assert!(
+            calls.borrow().contains(&(action.into(), value.into())),
+            "missing {action} {value}"
+        );
+    }
+    assert!(matches!(w.get_property("broker-offset"),Ok(Value::Number(y)) if y<0.));
+}
+
+#[test]
+fn connection_feedback_stays_beside_the_value() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    let w = crate::compile(crate::PREVIEW)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    crate::view::theme(&w, Some(contrast(true))).unwrap();
+    for (key, value) in [
+        ("page", "home"),
+        ("edit-mode", "home"),
+        ("device", "desk"),
+        ("topic-prefix", "display2mqtt"),
+    ] {
+        w.set_property(key, crate::view::text(value)).unwrap();
+    }
+    for key in ["editing", "encrypted"] {
+        w.set_property(key, true.into()).unwrap();
+    }
+    w.show().unwrap();
+    window.set_size(PhysicalSize::new(930, 590));
+    let render = || {
+        let mut pixels = vec![Rgb8Pixel::default(); 930 * 590];
+        window.request_redraw();
+        assert!(window.draw_if_needed(|r| {
+            r.render(&mut pixels, 930);
+        }));
+        pixels
+    };
+    let original = render();
+    assert!(
+        (148..183).all(|y| original[y * 930 + 407].r == 0),
+        "prefix has a field border"
+    );
+    for (state, top) in [
+        ("copy-device", 106),
+        ("copy-prefix", 148),
+        ("device-failed", 106),
+        ("prefix-failed", 148),
+    ] {
+        w.set_property("copy-state", crate::view::text(state))
+            .unwrap();
+        let pixels = render();
+        let mut changed = 0;
+        for (i, (a, b)) in original.iter().zip(pixels).enumerate() {
+            if *a == b {
+                continue;
+            }
+            let (x, y) = (i % 930, i / 930);
+            assert!(
+                if state.ends_with("-failed") {
+                    (239..407).contains(&x) && (top..top + 42).contains(&y)
+                } else {
+                    (790..869).contains(&x) && (top..top + 36).contains(&y)
+                },
+                "unexpected movement at {x},{y}"
+            );
+            changed += 1;
+        }
+        assert!(changed > 20, "missing feedback for {state}");
+    }
+    w.set_property("topic-prefix", crate::view::text(&"w".repeat(62)))
+        .unwrap();
+    let wrapped = render();
+    assert!(
+        (170..182).any(|y| (417..475).any(|x| wrapped[y * 930 + x].r == 255)),
+        "long prefix must wrap"
+    );
+    w.set_property("encrypted", false.into()).unwrap();
+    window.set_size(PhysicalSize::new(930, 440));
+    let _ = render();
+    assert_eq!(
+        w.get_property("broker-offset").unwrap(),
+        0.into(),
+        "opening a saved connection must leave both identifiers visible"
+    );
+}
+
+#[test]
+fn connection_port_question_replaces_the_probe() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    let w = crate::compile(crate::PREVIEW)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    crate::view::theme(&w, Some(contrast(true))).unwrap();
+    for (key, value) in [
+        ("page", "home"),
+        ("edit-mode", "home"),
+        ("port", "8884"),
+        ("edit-state", "failed"),
+        ("probe-error", crate::text::TLS_FAILED),
+    ] {
+        w.set_property(key, crate::view::text(value)).unwrap();
+    }
+    for key in ["editing", "choosing-port"] {
+        w.set_property(key, true.into()).unwrap();
+    }
+    w.show().unwrap();
+    window.set_size(PhysicalSize::new(930, 590));
+    for encrypted in [true, false] {
+        w.set_property("encrypted", encrypted.into()).unwrap();
+        let mut pixels = vec![Rgb8Pixel::default(); 930 * 590];
+        window.request_redraw();
+        assert!(window.draw_if_needed(|r| {
+            r.render(&mut pixels, 930);
+        }));
+        let ink = |x: usize, y: usize| pixels[y * 930 + x].r == 255;
+        assert!(
+            (330..365).any(|y| ink(407, y) && ink(868, y)),
+            "decision must span field column"
+        );
+        assert!(
+            !(374..386).any(|y| (407..869).any(|x| ink(x, y))),
+            "old probe is still visible"
+        );
+        let question = if encrypted {
+            "You entered port 8884. Which port should be used without encryption?"
+        } else {
+            "You entered port 8884. Which port should be used with encryption?"
+        };
+        assert_eq!(
+            w.get_property("port-question").unwrap(),
+            crate::view::text(question)
+        );
+    }
+}
+
+#[test]
+fn connection_review_keyboard_follows_port_and_encryption_choices() {
+    use crate::view::text;
+    use slint::platform::Key;
+    use slint_interpreter::Value;
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    let preview = crate::compile(crate::PREVIEW).unwrap();
+    for (typed, encrypted) in [(true, true), (true, false), (false, true), (false, false)] {
+        let w = preview.component("Preview").unwrap().create().unwrap();
+        for (name, value) in [
+            ("page", "home"),
+            ("edit-mode", "home"),
+            ("stage", "broker"),
+            ("edit-state", "failed"),
+            ("port", "8884"),
+        ] {
+            w.set_property(name, text(value)).unwrap();
+        }
+        w.set_property("editing", true.into()).unwrap();
+        w.set_property("encrypted", encrypted.into()).unwrap();
+        let last = Rc::new(std::cell::RefCell::new(String::new()));
+        let record = last.clone();
+        let weak = w.as_weak();
+        w.set_callback("perform", move |args| {
+            let w = weak.upgrade().unwrap();
+            if let [Value::String(action), _] = args {
+                *record.borrow_mut() = action.to_string();
+                match action.as_str() {
+                    "plain" | "encrypt" if typed => {
+                        w.set_property("choosing-port", true.into()).unwrap()
+                    }
+                    "cancel-port" => w.set_property("choosing-port", false.into()).unwrap(),
+                    "usual" | "keep-port" | "plain" | "encrypt" => {
+                        w.set_property("choosing-port", false.into()).unwrap();
+                        w.set_property("edit-state", text("normal")).unwrap();
+                        w.set_property("encrypted", (!encrypted).into()).unwrap();
+                        w.set_property("busy", encrypted.into()).unwrap();
+                    }
+                    _ => {}
+                }
+            }
+            Value::Void
+        })
+        .unwrap();
+        w.show().unwrap();
+        window.set_size(PhysicalSize::new(930, 590));
+        let mut pixels = vec![Rgb8Pixel::default(); 930 * 590];
+        let mut press = |key: Key| {
+            last.borrow_mut().clear();
+            w.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            w.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(&mut pixels, 930);
+            });
+            last.borrow().clone()
+        };
+        let mode = if encrypted { "plain" } else { "encrypt" };
+        for _ in 0..24 {
+            press(Key::Tab);
+            if press(Key::Return) == mode {
+                break;
+            }
+        }
+        assert_eq!(*last.borrow(), mode);
+        if typed {
+            for key in ["\n", " "] {
+                w.window()
+                    .dispatch_event(WindowEvent::KeyPressRepeated { text: key.into() });
+                assert_eq!(*last.borrow(), mode);
+            }
+            press(Key::Tab);
+            press(Key::Tab);
+            assert_eq!(press(Key::Return), "cancel-port");
+            assert_eq!(press(Key::Return), mode);
+            if encrypted {
+                press(Key::Tab);
+                assert_eq!(press(Key::Return), "keep-port");
+            } else {
+                assert_eq!(press(Key::Return), "usual");
+            }
+        }
+        w.set_property("busy", false.into()).unwrap();
+        slint::platform::update_timers_and_animations();
+        assert_eq!(press(Key::Return), "test");
+        w.hide().unwrap();
     }
 }

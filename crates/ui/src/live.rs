@@ -47,6 +47,8 @@ struct App {
     exe: PathBuf,
     #[cfg(all(test, unix))]
     clipboard: Cell<Option<zeroize::Zeroizing<String>>>,
+    #[cfg(all(test, unix))]
+    clipboard_busy: Cell<bool>,
     maintenance: Cell<Option<&'static str>>,
     confirmed: RefCell<Option<String>>,
     prompt: RefCell<Option<Prompt>>,
@@ -125,6 +127,7 @@ impl App {
                     }
                 }
                 if let Some(e) = slot.as_mut() {
+                    e.refresh_password(&s);
                     if !e.matches(&s)
                         && matches!(s.settings, crate::status::Settings::Loaded(_))
                         && !e.conflict
@@ -321,6 +324,9 @@ impl App {
             }
             "discard" | "reload" => {
                 if !self.is_busy() {
+                    if let Some(w) = self.window() {
+                        w.set_property("copy-state", view::text(""))?;
+                    }
                     self.active_editor().take();
                     self.message.set("");
                     self.refresh.set(true);
@@ -328,16 +334,52 @@ impl App {
                 }
                 return Ok(());
             }
+            "copy-device" | "copy-prefix" => {
+                if let Some(w) = self.window() {
+                    let device = id == "copy-device";
+                    let Value::String(value) =
+                        w.get_property(if device { "device" } else { "topic-prefix" })?
+                    else {
+                        return Ok(());
+                    };
+                    #[cfg(windows)]
+                    let copied = !value.is_empty()
+                        && arboard::Clipboard::new()
+                            .and_then(|mut c| c.set_text(value.as_str()))
+                            .is_ok();
+                    #[cfg(all(test, unix))]
+                    let copied = !value.is_empty() && !self.clipboard_busy.get() && {
+                        self.clipboard
+                            .set(Some(zeroize::Zeroizing::new(value.to_string())));
+                        true
+                    };
+                    let state = if copied {
+                        id
+                    } else if device {
+                        "device-failed"
+                    } else {
+                        "prefix-failed"
+                    };
+                    w.set_property("copy-state", view::text(state))?;
+                }
+                return Ok(());
+            }
             "save" | "anyway" | "confirm" | "retry" | "test" => return self.submit(id),
             "rename" | "delete" | "capture" | "allow" | "restore" | "discovery" | "host"
             | "port" | "device" | "user" | "replace" | "remove" | "keep" | "key" | "paste"
-            | "back" | "plain" | "encrypt" | "name" | "cancel" => {
+            | "back" | "plain" | "encrypt" | "usual" | "keep-port" | "cancel-port" | "name"
+            | "cancel" => {
+                let mut retry_plain = false;
                 if !self.is_busy()
                     && self.maintenance.get().is_none()
                     && let Some(w) = self.window()
                     && let Some(e) = self.active_editor().borrow_mut().as_mut()
                 {
                     self.message.set("");
+                    if id == "device" {
+                        w.set_property("copy-state", view::text(""))?;
+                    }
+                    let encrypted = e.tls();
                     if id == "paste" {
                         // Only the shortcut crosses Slint. Keep the text in Rust.
                         #[cfg(windows)]
@@ -351,9 +393,10 @@ impl App {
                     } else {
                         e.edit(id, name);
                     }
+                    retry_plain = encrypted && !e.tls();
                     e.bind(&w)?;
                 }
-                if id == "plain" {
+                if retry_plain {
                     return self.submit("test");
                 }
                 return Ok(());
@@ -832,6 +875,8 @@ fn create(
         exe,
         #[cfg(all(test, unix))]
         clipboard: Cell::default(),
+        #[cfg(all(test, unix))]
+        clipboard_busy: Cell::default(),
         maintenance: Cell::new(maintenance_notice()),
         confirmed: RefCell::default(),
         prompt: RefCell::default(),

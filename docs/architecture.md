@@ -309,7 +309,7 @@ A test parses [the example file](../config/example.toml). For password storage s
 
 See [output rules](#recognising-an-output) and [profiles](#profiles) for the display sections.
 Omit `[mqtt]` for local use. These are file defaults. The window proposes encryption and
-discovery for a new connection.
+the Display2MQTT integration for a new connection, with MQTT discovery off.
 
 | Section | Key | Meaning and default |
 | --- | --- | --- |
