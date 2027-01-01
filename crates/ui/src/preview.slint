@@ -296,7 +296,8 @@ export component Preview inherits Window {
                 Text { x: 222px; y: 175px; color: root.ink; text: root.encrypted ? Words.on : Words.label-off; }
                 Choice { x: 168px; y: 207px; width: 148px; dark: root.dark; label: Words.test; enabled: !root.locked;
                     focused => { broker.reveal(self.y); } activate => { root.perform("test",""); } }
-                if root.tested && !broker.failed: Text { x: 337px; y: 215px; text: "✓  " + Words.test-ok; color: root.good; }
+                if root.tested && !broker.failed: Text { x: 337px; y: 201px; width: 295px; height: 48px;
+                    text: "✓  " + Words.test-ok; color: root.good; font-size: 13px; vertical-alignment: center; }
                 if broker.failed: Text { x: 333px; y: 201px; width: 300px; height: 48px;
                     text: root.probe-error; color: Theme.foreground(root.dark ? #ff9da7 : #a02140);
                     font-size: 13px; wrap: word-wrap; vertical-alignment: center; }

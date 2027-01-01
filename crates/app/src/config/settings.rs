@@ -872,7 +872,7 @@ fn probe() -> Result<Report> {
         Failure(code, error(1, message), json!({}))
     })?;
     Ok(Report::new(
-        "MQTT login and subscriptions accepted. Publish permission is unverified.",
+        "MQTT login and subscriptions accepted. Message delivery was not tested. Publish permission is unverified.",
         json!({"reachable":true,"tls":if m.tls{"verified"}else{"disabled"},"login":true,"subscribe":true,"publish":"unverified"}),
     ))
 }

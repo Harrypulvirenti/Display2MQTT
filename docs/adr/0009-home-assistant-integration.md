@@ -17,13 +17,22 @@ listener, no polling and no Python requirement. Display switching, checks and re
 | `allow_restore` | whether the `restore` command is accepted |
 | `discovery` | whether this PC announces itself through MQTT discovery |
 
-**Setup.** The manifest names `display2mqtt/+/diagnostics`, so Home Assistant offers a PC it hears. A person
-can also enter the device id and topic prefix. The person always confirms. The device id and topic prefix
-identify an entry. The flow refuses with a clear reason when:
+**Setup (amended 2027-01-01).** Home Assistant offers PCs heard on
+`display2mqtt/+/diagnostics`. A person can also enter the device ID and topic prefix.
+Together these identify an entry. Manual setup takes over a pending discovery for the
+same PC. The person always confirms.
 
-- the PC does not answer, or its messages lack the new fields (update Display2MQTT on the PC first)
-- `schema_version` is not 1
-- `discovery` is true: turn off **Show this PC in Home Assistant** in Display2MQTT. A PC uses one way or the other
+Require `online` availability and compatible schema 1 diagnostics with discovery off.
+Stop if MQTT disconnects, the announcement is missing or incomplete after ten seconds,
+the PC reports offline, the version or fields are incompatible, or discovery is on.
+Show the relevant topics and explain how to correct the problem.
+
+The broker normally marks a lost PC offline via its Will, though retained announcements
+can outlive a device. Check delivery with one timestamped `status` request, allowing
+five additional seconds including result subscription confirmation. A refusal or missing
+reply leaves the entry in place. Explain `stale` with clock guidance, show other refusal
+codes or identify the unanswered request. If no layouts are approved, show the warning
+first and the layout instructions below it. The check never relaxes command age limits.
 
 **Initial layouts.** When a person adds a PC, save all layouts approved at confirmation as the initial
 selection. They appear immediately under their profile names. Names that would read as `unknown` or
@@ -60,4 +69,5 @@ names the setting. The two devices are never kept in step.
   compares them. Before the first release, Home Assistant installs the default branch.
 - Changing over from discovery creates new entities. Automations need the new ids once.
 - The PC's MQTT login needs no new right. Only Home Assistant may write to `command`.
-- Tests use Home Assistant's test package and a simulated broker. Only a run at home proves the whole path.
+- Tests use Home Assistant's test package with simulated MQTT traffic and with the simulator
+  on an isolated loopback broker. Only a run at home proves the whole path.

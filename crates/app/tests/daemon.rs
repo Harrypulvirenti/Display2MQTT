@@ -1287,6 +1287,37 @@ fn daemon_status_tracks_ready_disconnect_and_profile() {
 }
 
 #[test]
+fn broker_test_explains_delivery_limit() {
+    use std::io::Write;
+    let c = Case::new();
+    let mut p = Command::new(env!("CARGO_BIN_EXE_display2mqtt"))
+        .args(["config", "test-mqtt"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn_owned();
+    let draft = json!({"schema_version":1,"mqtt":{
+        "host":"127.0.0.1","port":c.l.local_addr().unwrap().port(),"device_id":"desk"
+    }});
+    writeln!(p.stdin.take().unwrap(), "{draft}").unwrap();
+    let mut w = Wire::new(accept(&c.l));
+    assert!(matches!(w.recv(), Packet::Connect(_, None)));
+    w.io.write_all(&[0x20, 2, 0, 0]).unwrap();
+    let Packet::Subscribe(id, _) = w.recv() else {
+        panic!()
+    };
+    let [hi, lo] = id.to_be_bytes();
+    w.io.write_all(&[0x90, 4, hi, lo, 1, 1]).unwrap();
+    assert!(matches!(w.recv(), Packet::Disconnect));
+    let o = p.wait_with_output().unwrap();
+    assert!(o.status.success());
+    assert!(
+        String::from_utf8(o.stdout)
+            .unwrap()
+            .contains("Message delivery was not tested")
+    );
+}
+
+#[test]
 fn test_mqtt_uses_distinct_client_without_will_or_publish() {
     use std::io::Write;
     let c = Case::new();
