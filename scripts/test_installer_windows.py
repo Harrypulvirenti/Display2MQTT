@@ -5,6 +5,7 @@ import faulthandler
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -29,9 +30,46 @@ def remaining(end):
 def until(name, condition):
     step(name)
     limit = time.monotonic() + 30
-    while not condition():
+    while not (result := condition()):
         require(remaining(limit), f"{name} timed out")
         time.sleep(0.1)
+    return result
+
+
+def tray_generation(state, *, pid=None, previous=None, stale=None):
+    import msvcrt
+
+    def locked(file):
+        # Probe byte zero exclusively, even on the empty lifetime lock file.
+        try:
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        except PermissionError:
+            return True
+        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+        return False
+
+    try:
+        path = state / "ui.pid"
+        # Opening the leftover file on Windows can prevent its replacement.
+        if stale is not None and os.path.samestat(stale, path.stat()):
+            return None
+        # instance.rs publishes ui.pid under a shared lease after taking ui.lock.
+        # Probe the lease first so we never compete with a starting tray for ui.lock.
+        with path.open("rb") as marker:
+            if not locked(marker):
+                return None
+            match = re.fullmatch(rb"([0-9]+) ([0-9]+)\n", marker.read(64))
+            if not match:
+                return None
+            owner, generation = map(int, match.groups())
+            if not 0 < owner < 2**32 - 1 or not 0 < generation < 2**128:
+                return None
+            if (pid is not None and owner != pid) or generation == previous:
+                return None
+            with (state / "ui.lock").open("rb") as lifetime:
+                return generation if locked(lifetime) else None
+    except OSError:
+        return None  # Missing or temporarily inaccessible during replacement.
 
 
 class Deadline(TimeoutError):
@@ -300,9 +338,12 @@ def run(old, new, archive, work, *, desktop):
                 restart(app)
             if tray:
                 step("Start tray")
-                subprocess.Popen([ui, "--tray"], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                until("Wait for tray", (state / "ui.pid").exists)
+                marker = state / "ui.pid"
+                stale = marker.stat() if marker.exists() else None
+                child = subprocess.Popen([ui, "--tray"], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                generation = until("Wait for tray", lambda: tray_generation(state, pid=child.pid, stale=stale))
+                stale = marker.stat()
             previous = (app / "Display2MQTT.version").read_bytes()
             silent("Upgrade", new)
             installed()
@@ -313,7 +354,8 @@ def run(old, new, archive, work, *, desktop):
             status = cli(app, "daemon", "status")
             require(status["running"] == daemon and status["started"] == daemon, "daemon state")
             if tray:
-                until("Wait for tray", (state / "ui.pid").exists)
+                until("Wait for restarted tray",
+                      lambda: tray_generation(state, previous=generation, stale=stale))
             quit_result = call("Quit tray", [ui, "--quit"], 10)
             require(json.loads(quit_result)["was_running"] == tray, "tray state")
             if daemon:
