@@ -1396,6 +1396,7 @@ fn mqtt_approval_limit_preserves_settings_and_running_daemon() {
     c.start();
     let mut w = c.discovery();
     let (_, d) = w.online_messages();
+    status_ready(&c);
     assert_eq!(d["profiles"].as_array().unwrap().len(), 128);
 
     let read = control(&c, "config read", 0);
@@ -1438,10 +1439,16 @@ fn restart_validates_before_stop() {
     c.start();
     let mut w = c.discovery();
     w.online();
+    status_ready(&c);
     fs::write(c.root.join("Display2MQTT/config.toml"), "bad").unwrap();
     assert_eq!(control(&c, "daemon restart", 3)["code"], "invalid_settings");
     assert_eq!(w.request("status", "ok")["success"], true);
     c.stop(w);
+}
+
+// The daemon can be online over MQTT shortly before its first status is on disk.
+fn status_ready(c: &Case) {
+    wait(|| control(c, "daemon status", 0)["config_path"].is_string());
 }
 
 fn restart_fault(c: &Case, fault: &str) -> OwnedChild {
@@ -1517,6 +1524,7 @@ fn restart_drains_admitted_apply_while_holding_mutex() {
     c.start();
     let mut w = c.discovery();
     w.online();
+    status_ready(&c);
     let r = restart_fault(&c, "restart-pause");
     wait(|| c.dir().join("restart-held").exists());
     w.publish(
@@ -1562,6 +1570,7 @@ fn restart_stop_timeout_releases_mutex_and_leaves_agent_running() {
     c.start();
     let mut w = c.discovery();
     w.online();
+    status_ready(&c);
     let start = Instant::now();
     let o = restart_fault(&c, "restart-stop-timeout")
         .wait_with_output()
@@ -1771,6 +1780,7 @@ fn restart_uses_running_path_and_waits_for_offline_before_launch() {
     c.child = Some(c.cmd("daemon").arg("--config").arg(&path).spawn_owned());
     let mut w = c.discovery();
     w.online();
+    status_ready(&c);
     let r = restart_fault(&c, "restart-managed");
     wait(|| c.dir().join("sim-stop").exists());
     assert!(!c.dir().join("sim-launch").exists());
