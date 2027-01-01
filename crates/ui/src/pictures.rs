@@ -1626,3 +1626,91 @@ fn connection_port_question_replaces_the_probe() {
         );
     }
 }
+
+#[test]
+fn connection_review_keyboard_follows_port_and_encryption_choices() {
+    use crate::view::text;
+    use slint::platform::Key;
+    use slint_interpreter::Value;
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    let preview = crate::compile(crate::PREVIEW).unwrap();
+    for (typed, encrypted) in [(true, true), (true, false), (false, true), (false, false)] {
+        let w = preview.component("Preview").unwrap().create().unwrap();
+        for (name, value) in [
+            ("page", "home"),
+            ("edit-mode", "home"),
+            ("stage", "broker"),
+            ("edit-state", "failed"),
+            ("port", "8884"),
+        ] {
+            w.set_property(name, text(value)).unwrap();
+        }
+        w.set_property("editing", true.into()).unwrap();
+        w.set_property("encrypted", encrypted.into()).unwrap();
+        let last = Rc::new(std::cell::RefCell::new(String::new()));
+        let record = last.clone();
+        let weak = w.as_weak();
+        w.set_callback("perform", move |args| {
+            let w = weak.upgrade().unwrap();
+            if let [Value::String(action), _] = args {
+                *record.borrow_mut() = action.to_string();
+                match action.as_str() {
+                    "plain" | "encrypt" if typed => {
+                        w.set_property("choosing-port", true.into()).unwrap()
+                    }
+                    "cancel-port" => w.set_property("choosing-port", false.into()).unwrap(),
+                    "usual" | "keep-port" | "plain" | "encrypt" => {
+                        w.set_property("choosing-port", false.into()).unwrap();
+                        w.set_property("edit-state", text("normal")).unwrap();
+                        w.set_property("encrypted", (!encrypted).into()).unwrap();
+                        w.set_property("busy", encrypted.into()).unwrap();
+                    }
+                    _ => {}
+                }
+            }
+            Value::Void
+        })
+        .unwrap();
+        w.show().unwrap();
+        window.set_size(PhysicalSize::new(930, 590));
+        let mut pixels = vec![Rgb8Pixel::default(); 930 * 590];
+        let mut press = |key: Key| {
+            last.borrow_mut().clear();
+            w.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            w.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(&mut pixels, 930);
+            });
+            last.borrow().clone()
+        };
+        let mode = if encrypted { "plain" } else { "encrypt" };
+        for _ in 0..24 {
+            press(Key::Tab);
+            if press(Key::Return) == mode {
+                break;
+            }
+        }
+        assert_eq!(*last.borrow(), mode);
+        if typed {
+            press(Key::Tab);
+            press(Key::Tab);
+            assert_eq!(press(Key::Return), "cancel-port");
+            assert_eq!(press(Key::Return), mode);
+            if encrypted {
+                press(Key::Tab);
+                assert_eq!(press(Key::Return), "keep-port");
+            } else {
+                assert_eq!(press(Key::Return), "usual");
+            }
+        }
+        w.set_property("busy", false.into()).unwrap();
+        slint::platform::update_timers_and_animations();
+        assert_eq!(press(Key::Return), "test");
+        w.hide().unwrap();
+    }
+}

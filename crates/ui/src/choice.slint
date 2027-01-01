@@ -52,6 +52,7 @@ component Choice inherits Rectangle {
         x: caption.x; width: caption.width; y: 40px; font-size: 13px;
         color: root.selected ? root.fg : root.muted; text: root.detail; overflow: elide;
     }
+    forward-focus: keys;
     keys := FocusScope {
         enabled: root.enabled;
         changed has-focus => { if self.has-focus { root.focused(); } }

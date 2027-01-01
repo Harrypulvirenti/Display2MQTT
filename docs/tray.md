@@ -41,6 +41,8 @@ Scroll down to review profile access and the last working layout control.
   **Remove** also clears the user name.
 - Change the address, port, user name and device ID before entering
   the password. Editing those details discards a password you just typed.
+  Changing the address turns encryption back on. The port returns to 8883
+  unless you entered a port yourself.
   Changing encryption also requires you to enter a stored password again.
 - Changing the device ID clears passwords under both IDs. Adding the first
   broker clears any password under the chosen ID. If Windows refuses the save
@@ -52,9 +54,10 @@ Scroll down to review profile access and the last working layout control.
   unsaved edits. If prompted, **Try again** retries the unfinished step.
   Earlier saves still count. **Reload** reads changes made elsewhere.
 
-After a failed test, **Save anyway** saves the details for later. **Try without encryption**
-retries on port 1883 unless you supplied a port. In that case, choose which
-port to try first. Anyone watching the network could read your password and commands.
+After a failed test, **Save anyway** saves the details for later.
+**Try without encryption** becomes available only after an encrypted test fails
+at the current address. It retries on port 1883 unless you supplied a port.
+In that case, choose which port to try first. Anyone watching the network could read your password and commands.
 
 The first broker starts control. Later edits can restart it if running.
 If the program asks for **Restart**, use it to load the new settings.

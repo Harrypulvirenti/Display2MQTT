@@ -127,6 +127,7 @@ impl App {
                     }
                 }
                 if let Some(e) = slot.as_mut() {
+                    e.refresh_password(&s);
                     if !e.matches(&s)
                         && matches!(s.settings, crate::status::Settings::Loaded(_))
                         && !e.conflict
@@ -323,6 +324,9 @@ impl App {
             }
             "discard" | "reload" => {
                 if !self.is_busy() {
+                    if let Some(w) = self.window() {
+                        w.set_property("copy-state", view::text(""))?;
+                    }
                     self.active_editor().take();
                     self.message.set("");
                     self.refresh.set(true);
@@ -372,6 +376,9 @@ impl App {
                     && let Some(e) = self.active_editor().borrow_mut().as_mut()
                 {
                     self.message.set("");
+                    if id == "device" {
+                        w.set_property("copy-state", view::text(""))?;
+                    }
                     let encrypted = e.tls();
                     if id == "paste" {
                         // Only the shortcut crosses Slint. Keep the text in Rust.

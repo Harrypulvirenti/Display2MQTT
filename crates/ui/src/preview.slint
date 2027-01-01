@@ -275,12 +275,12 @@ export component Preview inherits Window {
                 if top + self.content-y < 0px { self.content-y = -top; }
                 else if top + 44px + self.content-y > self.visible-height { self.content-y = self.visible-height - 44px - top; }
             }
-            if !root.access: Rectangle {
+            if !root.access: connection := Rectangle {
                 for label[i] in [Words.device-id,Words.prefix,Words.user-name,Words.label-password,Words.encryption]: Text {
                     x: 0px; y: 8px + i*42px; text: label; color: root.quiet;
                 }
                 Field { x: 168px; y: 0px; width: 375px; label: Words.device-id; initial: root.device; dark: root.dark; enabled: !root.locked;
-                    focused => { broker.reveal(self.y); } edited(v) => { root.copy-state=""; root.perform("device",v); } }
+                    focused => { broker.reveal(self.y); } edited(v) => { root.perform("device",v); } }
                 Choice { x: 551px; y: 0px; width: 79px; label: root.copy-state=="copy-device" ? Words.copied : Words.copy; accessible-label: Words.copy-device; dark: root.dark;
                     enabled: !root.locked && root.device!=""; focused => { broker.reveal(self.y); } activate => { root.perform("copy-device",""); copy-timer.restart(); } }
                 ReadingArea {
@@ -330,10 +330,18 @@ export component Preview inherits Window {
                     text: root.choosing-port ? root.port-question : root.encrypted ? Words.secure : Words.risk;
                     color: root.choosing-port ? root.ink : root.quiet;
                     accessible-role: text; accessible-label: self.text; accessible-live-region: polite; }
-                if broker.mode-action && !root.choosing-port: Choice {
+                property <bool> focus-test;
+                function after-switch() {
+                    if !root.choosing-port {
+                        if root.busy { self.focus-test = true; }
+                        else { probe.focus(); }
+                    }
+                }
+                mode := Choice {
+                    visible: broker.mode-action && !root.choosing-port;
                     x: 168px; y: 226px; width: 217px; dark: root.dark; label: root.encrypted ? Words.plain : Words.encrypt;
-                    enabled: !root.locked; focused => { broker.reveal(168px); broker.reveal(self.y); }
-                    activate => { root.perform(root.encrypted ? "plain" : "encrypt",""); }
+                    enabled: self.visible && !root.locked; focused => { broker.reveal(168px); broker.reveal(self.y); }
+                    activate => { root.perform(root.encrypted ? "plain" : "encrypt",""); parent.after-switch(); }
                 }
                 if root.choosing-port: Rectangle {
                     x: 168px; y: 226px; width: 462px; height: 36px;
@@ -343,11 +351,19 @@ export component Preview inherits Window {
                         width: parent.same-port ? 227px : 148px;
                         visible: i!=1 || !parent.same-port;
                         enabled: self.visible && !root.busy; label: label; dark: root.dark;
-                        focused => { broker.reveal(168px); broker.reveal(218px); }
-                        activate => { root.perform(i==0 ? "usual" : i==1 ? "keep-port" : "cancel-port",""); }
+                        focused => { broker.reveal-result(); }
+                        init => { if i==0 { self.focus(); } }
+                        activate => {
+                            root.perform(i==0 ? "usual" : i==1 ? "keep-port" : "cancel-port","");
+                            if i==2 { mode.focus(); } else { connection.after-switch(); }
+                        }
                     }
                 }
-                if !root.choosing-port: Choice { x: 168px; y: broker.test-top; width: 148px; dark: root.dark; label: Words.test; enabled: !root.locked;
+                probe := Choice { x: 168px; y: broker.test-top; width: 148px; dark: root.dark; label: Words.test;
+                    visible: !root.choosing-port; enabled: self.visible && !root.locked;
+                    changed enabled => {
+                        if self.enabled && parent.focus-test { parent.focus-test = false; self.focus(); }
+                    }
                     focused => { broker.reveal(168px); broker.reveal(self.y); } activate => { root.perform("test",""); } }
                 if !root.choosing-port: Text { x: 337px; y: broker.test-top - 6px; width: 295px; height: 48px;
                     accessible-role: text; accessible-label: self.text; accessible-live-region: polite;

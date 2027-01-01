@@ -311,6 +311,15 @@ impl Editor {
                 if d["revision"]==self.doc["revision"]
                     && (self.dirty || self.mode!="home" || d["password_stored"]==self.doc["password_stored"]))
     }
+    pub fn refresh_password(&mut self, s: &Snapshot) {
+        if self.dirty
+            && self.mode == "home"
+            && self.matches(s)
+            && let Settings::Loaded(doc) = &s.settings
+        {
+            self.doc["password_stored"] = doc["password_stored"].clone();
+        }
+    }
     pub fn captured(&mut self, doc: &Value) -> Response<()> {
         if !doc["settings"]["profiles"][&self.name].is_object()
             || doc["revision"].as_str().is_none_or(str::is_empty)
@@ -372,6 +381,9 @@ impl Editor {
                 _ => {}
             }
         }
+        if id == "host" && mqtt["host"].as_str().unwrap_or_default() == value {
+            return;
+        }
         let drop_secret = !self.secret.is_empty()
             && match id {
                 "port" => self.port != value,
@@ -425,7 +437,13 @@ impl Editor {
                 self.dirty = true;
                 return;
             }
-            "host" => mqtt["host"] = json!(value),
+            "host" => {
+                mqtt["host"] = json!(value);
+                mqtt["tls"] = json!(true);
+                if mqtt.get("port").is_none() {
+                    self.port = "8883".into();
+                }
+            }
             "port" => {
                 self.port = value.into();
                 mqtt["port"] = json!(value.parse::<u16>().ok());
@@ -805,6 +823,33 @@ mod tests {
         e.run("test", |_, _| Ok(ok())).unwrap();
         e.edit("discovery", "integration");
         assert!(e.probe == Probe::Passed && !e.secret.is_empty());
+    }
+    #[test]
+    fn connection_review_new_address_needs_its_own_failed_encrypted_probe() {
+        let mut e = form();
+        e.edit("replace", "");
+        e.edit("key", "fixture");
+        let fail = json!({"code":"tls_failed"});
+        assert!(e.run("test", |_, _| Ok(fail.clone())).is_err());
+        e.edit("host", "example");
+        e.edit("plain", "");
+        assert!(!e.tls());
+        e.edit("host", "another.example");
+        e.edit("key", "fixture");
+        e.edit("plain", "");
+        assert!(e.tls());
+        assert_eq!(e.port, "8883");
+        assert!(
+            e.run("test", |_, input| {
+                let request: Value =
+                    serde_json::from_slice(input.split(|b| *b == b'\n').next().unwrap()).unwrap();
+                assert_eq!(request["mqtt"]["tls"], true);
+                Ok(fail.clone())
+            })
+            .is_err()
+        );
+        e.edit("plain", "");
+        assert!(!e.tls());
     }
     #[test]
     fn connection_typed_port_requires_a_decision() {
