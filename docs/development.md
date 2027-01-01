@@ -170,7 +170,7 @@ set "RUSTFLAGS=-C target-feature=+crt-static"
 cargo build --release --locked --target x86_64-pc-windows-msvc --bin display2mqtt --bin display2mqtt-launcher --bin display2mqtt-ui
 python scripts\verify-windows.py target\x86_64-pc-windows-msvc\release\display2mqtt.exe
 python scripts\verify-windows.py target\x86_64-pc-windows-msvc\release\display2mqtt-launcher.exe
-python scripts\verify-windows.py target\x86_64-pc-windows-msvc\release\display2mqtt-ui.exe
+python scripts\verify-windows.py target\x86_64-pc-windows-msvc\release\display2mqtt-ui.exe crates\ui\src\icon.ico
 ```
 
 Keep all three verified executables together. No simulator
