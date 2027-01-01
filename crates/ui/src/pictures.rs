@@ -599,6 +599,11 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if let crate::status::Settings::Loaded(doc) = &mut sample.settings {
                         let d = std::sync::Arc::make_mut(doc);
+                        if *name == "home-plain" {
+                            d["effective_mqtt"]["tls"] = json!(false);
+                            d["effective_mqtt"]["port"] = json!(1883);
+                            d["settings"]["mqtt"] = d["effective_mqtt"].clone();
+                        }
                         if *name == "home-long" {
                             d["effective_mqtt"]["topic_prefix"] = json!("floor/office/displays");
                             d["settings"]["mqtt"]["topic_prefix"] = json!("floor/office/displays");
@@ -631,8 +636,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                                 e.failed(reason);
                             }
                         }
-                        "home-plain" | "home-port" | "setup-plain" | "home-failed"
-                        | "setup-failed" => {
+                        "home-port" | "setup-plain" | "home-failed" | "setup-failed" => {
                             if *name == "home-port" {
                                 e.edit("port", "8884");
                                 e.edit("user", "");
@@ -640,7 +644,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                             let _ = e.run("test", |_, _| Ok(json!({"code":"tls_failed"})));
                             e.dirty = true;
                             e.failed(crate::text::TLS_FAILED);
-                            if matches!(*name, "home-plain" | "setup-plain" | "home-port") {
+                            if matches!(*name, "setup-plain" | "home-port") {
                                 e.edit("plain", "")
                             }
                         }
