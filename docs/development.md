@@ -15,7 +15,22 @@ simulator, and a default-feature compile check. Without the workspace it
 runs only tooling tests. With the Windows target installed it also lints
 Windows code without linking. The refusal tests run offline with fake tools.
 
-CI repeats these checks on Linux and macOS. Native Windows CI runs Clippy,
+Use the **overall** job as the required CI check. It checks every job result,
+including Home Assistant. A newer branch push cancels the previous run on
+that branch. Pull requests cancel older runs of the same PR separately.
+Pushes to `develop` and `main`, tags and manual releases have
+independent runs and always get full checks.
+
+For other branch pushes and pull requests into `develop`, CI compares the
+checkout with its merge base with `develop`. This includes earlier changes
+even if their run was cancelled. Only edits to existing prose files listed in
+[`ci_changes.py`](../scripts/ci_changes.py) qualify for the shorter run.
+It scans the public tree and runs all of `tests/tooling`, including link,
+picture and UI label checks. Additions, deletions, renames, unlisted paths
+and missing or empty comparisons get full checks. Keep packaged guides,
+notices and pages tested outside that suite off the list.
+
+Full CI repeats the local checks on Linux and macOS. Native Windows CI runs Clippy,
 tests and a release build, then inspects all three executables.
 See [releasing](releasing.md) for the manual draft workflow. Hardware tests stay
 ignored. Only a separate, supervised Windows run can confirm display changes.

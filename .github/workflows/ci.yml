@@ -5,13 +5,48 @@ name: CI
   workflow_call:
     outputs:
       candidate:
-        value: ${{ jobs.installer.outputs.candidate }}
+        value: ${{ jobs.overall.result == 'success' && jobs.installer.outputs.candidate || '' }}
 
 permissions:
   contents: read
 
+# Unique groups also protect pending runs from replacement.
+concurrency:
+  group: >-
+    ci-${{ github.workflow }}-${{
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
+        github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main')) &&
+      github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      light: ${{ steps.diff.outputs.light }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Reusable workflows inherit the caller's event and workflow ref.
+      - id: diff
+        if: github.workflow_ref == format('{0}/.github/workflows/ci.yml@{1}', github.repository, github.ref)
+        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+      - if: steps.diff.outputs.light == 'true'
+        run: |
+          python3 scripts/public_tree.py
+          python3 -m unittest discover -s tests/tooling
+
+  home-assistant:
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
+    uses: ./.github/workflows/home-assistant.yml
+
   checks:
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +68,8 @@ jobs:
       - run: ./scripts/check.sh --ui
 
   dependencies:
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -43,6 +80,8 @@ jobs:
           arguments: --all-features --locked
 
   windows-checks:
+    needs: changes
+    if: needs.changes.outputs.light != 'true'
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -165,3 +204,30 @@ jobs:
           path: candidate
           retention-days: 14
           if-no-files-found: error
+
+  overall:
+    if: always()
+    needs: [changes, checks, dependencies, home-assistant, windows-checks, windows, window, installer]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, sys
+
+          jobs = json.loads(os.environ["NEEDS"])
+          light = jobs["changes"]["outputs"].get("light") == "true"
+          for name, job in jobs.items():
+              expected = "skipped" if light and name != "changes" else "success"
+              if job["result"] != expected:
+                  sys.exit(f"{name}: expected {expected}, got {job['result']}")
+          event = os.environ["GITHUB_EVENT_NAME"]
+          ref = os.environ["GITHUB_REF"]
+          if light and (event not in ("push", "pull_request") or ref in ("refs/heads/main", "refs/heads/develop")
+                        or ref.startswith("refs/tags/")):
+              sys.exit("Full checks required")
+          if event == "workflow_dispatch" or (event == "push" and ref == "refs/heads/develop"):
+              if not jobs["installer"]["outputs"].get("candidate"):
+                  sys.exit("Missing tested candidate")
+          PYTHON
