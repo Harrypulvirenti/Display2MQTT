@@ -1428,6 +1428,22 @@ fn connection_review_copy_ends_with_the_edit() {
 }
 
 #[test]
+fn product_icon_is_reused_on_refresh() {
+    let h = Harness::new();
+    h.read_setup();
+    h.app.open("home").unwrap();
+    let main = h.app.window().unwrap();
+    let refresh = || {
+        h.app.update().unwrap();
+        let Value::Image(icon) = main.get_property("observed-icon").unwrap() else {
+            panic!("missing main window icon");
+        };
+        icon
+    };
+    assert_eq!(refresh(), refresh());
+}
+
+#[test]
 fn product_icon_on_all_three_windows() {
     let h = Harness::new();
     h.read_setup();

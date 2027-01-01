@@ -88,7 +88,10 @@ def package(stage, output):
         for name in PROGRAMS:
             exe = work / name
             exe.write_bytes(files[name])
-            subprocess.run([sys.executable, ROOT / "scripts/verify-windows.py", exe], check=True)
+            command = [sys.executable, ROOT / "scripts/verify-windows.py", exe]
+            if name == "display2mqtt-ui.exe":
+                command.append(ROOT / "crates/ui/src/icon.ico")
+            subprocess.run(command, check=True)
 
         release = work / "release"
         release.mkdir()

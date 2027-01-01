@@ -151,7 +151,7 @@ def stage_ui_image(root):
     return ui_image(icon.read_bytes())
 
 
-def ui_image(ico, group_id=1):
+def ui_image(ico, group_id=1, name=b"KERNEL32.dll"):
     # Synthetic PE with the group and images in a second section.
     resources = bytearray()
     base = 8192
@@ -175,7 +175,7 @@ def ui_image(ico, group_id=1):
         return start
 
     append({3: images, 14: {group_id: {0: group}}})
-    data = image(subsystem=2)
+    data = image(name, subsystem=2)
     pack_into("<H", data, 128 + 6, 2)
     pack_into("<II", data, 152 + 128, base, len(resources))
     pack_into("<IIII", data, 152 + 240 + 40 + 8, len(resources), base, len(resources), len(data))
@@ -183,6 +183,15 @@ def ui_image(ico, group_id=1):
 
 
 class VerifyTests(unittest.TestCase):
+    def test_ui_requires_reference_icon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "display2mqtt-ui.exe"
+            exe.write_bytes(stage_ui_image(Path(tmp)))
+            result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("icon", result.stderr)
+
     def test_ui_icon_resources(self):
         icon = SCRIPTS.parent / "crates/ui/src/icon.ico"
         ico = icon.read_bytes()
@@ -227,7 +236,8 @@ class VerifyTests(unittest.TestCase):
                 for subsystem in (wrong, 0):
                     with self.subTest(name=name, subsystem=subsystem):
                         exe.write_bytes(image(subsystem=subsystem))
-                        result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe],
+                        icon = [SCRIPTS.parent / "crates/ui/src/icon.ico"] if name == "display2mqtt-ui.exe" else []
+                        result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", exe, *icon],
                                                 capture_output=True, text=True)
                         self.assertEqual(result.returncode, 1)
                         self.assertIn("subsystem", result.stderr)
@@ -235,15 +245,17 @@ class VerifyTests(unittest.TestCase):
     def test_ui_imports_are_scoped_and_size_is_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:
             ui = Path(tmp) / "display2mqtt-ui.exe"
+            icon = SCRIPTS.parent / "crates/ui/src/icon.ico"
             for name, size, expected in [(b"dwrite.dll", 20000000, 0),
                                          (b"dwrite.dll", 20000001, 1),
-                                         (b"other.dll", 1024, 1),
-                                         (b"ucrtbase.dll", 1024, 1)]:
+                                         (b"other.dll", None, 1),
+                                         (b"ucrtbase.dll", None, 1)]:
                 with self.subTest(name=name, size=size):
                     with ui.open("wb") as file:
-                        file.write(image(name, 2))
-                        file.truncate(size)
-                    result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", ui],
+                        file.write(ui_image(icon.read_bytes(), name=name))
+                        if size:
+                            file.truncate(size)
+                    result = subprocess.run([sys.executable, SCRIPTS / "verify-windows.py", ui, icon],
                                             capture_output=True, text=True)
                     self.assertEqual(result.returncode, expected, result.stderr)
             self.verify(image(b"dwrite.dll"), 1)

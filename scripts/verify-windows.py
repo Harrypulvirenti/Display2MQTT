@@ -152,6 +152,8 @@ if __name__ == "__main__":
             raise ValueError("UI exceeds 20 MB")
         subsystem = 2 if ui or exe.name == "display2mqtt-launcher.exe" else 3
         icon = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+        if ui and icon is None:
+            raise ValueError("UI requires a reference icon")
         dlls = imports(exe.read_bytes(), subsystem, icon)
         for dll in dlls:
             if dll not in SYSTEM and not (ui and dll in UI_SYSTEM):

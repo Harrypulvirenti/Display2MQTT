@@ -932,17 +932,19 @@ fn create(
     Ok((app, rx))
 }
 #[cfg(windows)]
-fn select_backend() -> std::result::Result<(), slint::PlatformError> {
-    // Slint sets ICON_SMALL. Windows uses a separate ICON_BIG for the
-    // taskbar and Alt+Tab. Load group 1 from this executable for every window.
+fn select_backend() {
+    // Supply the taskbar icon at creation. Once the window exists, Slint
+    // sets both ICON_SMALL and ICON_BIG.
     use slint::winit_030::winit::{
         platform::windows::{IconExtWindows, WindowAttributesExtWindows},
         window::Icon,
     };
     let icon = Icon::from_resource(1, None).ok();
-    slint::BackendSelector::new()
+    // If explicit selection fails, let Slint choose its usual fallback
+    // when the first window is created.
+    let _ = slint::BackendSelector::new()
         .with_winit_window_attributes_hook(move |attrs| attrs.with_taskbar_icon(icon.clone()))
-        .select()
+        .select();
 }
 
 #[cfg(windows)]
@@ -960,13 +962,13 @@ pub fn run(quiet: bool) -> Result<()> {
         Err(error) => {
             let message = crate::startup_error(error.kind());
             if !quiet {
-                select_backend()?;
+                select_backend();
                 notice(message)?.run()?;
             }
             return Err(message.into());
         }
     };
-    select_backend()?;
+    select_backend();
     let tray = compile(crate::TRAY)?
         .component("Tray")
         .ok_or("missing tray")?
