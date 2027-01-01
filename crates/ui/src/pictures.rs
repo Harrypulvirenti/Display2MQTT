@@ -1697,6 +1697,11 @@ fn connection_review_keyboard_follows_port_and_encryption_choices() {
         }
         assert_eq!(*last.borrow(), mode);
         if typed {
+            for key in ["\n", " "] {
+                w.window()
+                    .dispatch_event(WindowEvent::KeyPressRepeated { text: key.into() });
+                assert_eq!(*last.borrow(), mode);
+            }
             press(Key::Tab);
             press(Key::Tab);
             assert_eq!(press(Key::Return), "cancel-port");

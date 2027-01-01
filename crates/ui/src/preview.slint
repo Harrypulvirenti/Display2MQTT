@@ -382,7 +382,10 @@ export component Preview inherits Window {
                     accessible-action-default => { self.choose(); }
                     changed has-focus => { if self.has-focus { broker.reveal(self.y + 3px); broker.reveal(self.y); } }
                     key-pressed(e) => {
-                        if e.text==" " || e.text=="\n" { self.choose(); return accept; }
+                        if e.text==" " || e.text=="\n" {
+                            if !e.repeat { self.choose(); }
+                            return accept;
+                        }
                         return reject;
                     }
                     Rectangle { border-radius: 6px; border-width: parent.has-focus ? 2px : 0px; border-color: root.ink; }

@@ -57,7 +57,10 @@ component Choice inherits Rectangle {
         enabled: root.enabled;
         changed has-focus => { if self.has-focus { root.focused(); } }
         key-pressed(e) => {
-            if e.text == "\n" || e.text == " " { root.activate(); return accept; }
+            if e.text == "\n" || e.text == " " {
+                if !e.repeat { root.activate(); }
+                return accept;
+            }
             return reject;
         }
     }

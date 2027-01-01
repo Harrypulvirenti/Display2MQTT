@@ -194,15 +194,20 @@ impl Editor {
         use crate::view::text;
         use slint_interpreter::Value as V;
         let m = &self.doc["settings"]["mqtt"];
-        let stored = if m["device_id"] != self.doc["effective_mqtt"]["device_id"] {
-            None
-        } else {
-            self.doc["password_stored"].as_bool()
+        let stored =
+            if !self.retry_start && m["device_id"] != self.doc["effective_mqtt"]["device_id"] {
+                None
+            } else {
+                self.doc["password_stored"].as_bool()
+            };
+        let stored_state = match stored {
+            Some(true) => STORED,
+            Some(false) => NOT_STORED,
+            None => STORAGE_UNKNOWN,
         };
         let password = match self.password {
             _ if self.message == RESTORE_FAILED => STORAGE_UNKNOWN,
-            _ if self.retry_start && self.password == Password::Replace => STORED,
-            _ if self.retry_start && self.password == Password::Remove => NOT_STORED,
+            _ if self.retry_start => stored_state,
             Password::Remove => REMOVE_ON_SAVE,
             Password::Replace if self.secret.is_empty() && self.message == PASSWORD_REQUIRED => {
                 PASSWORD_CLEARED
@@ -217,11 +222,7 @@ impl Editor {
             Password::Keep if !self.dirty && crate::status::missing_password(&self.doc) => {
                 MISSING_PASSWORD
             }
-            Password::Keep => match stored {
-                Some(true) => STORED,
-                Some(false) => NOT_STORED,
-                None => STORAGE_UNKNOWN,
-            },
+            Password::Keep => stored_state,
         };
         let status = if self.conflict {
             "conflict"
@@ -312,10 +313,10 @@ impl Editor {
                     && (self.dirty || self.mode!="home" || d["password_stored"]==self.doc["password_stored"]))
     }
     pub fn refresh_password(&mut self, s: &Snapshot) {
-        if self.dirty
-            && self.mode == "home"
-            && self.matches(s)
+        if self.mode == "home"
+            && s.path.as_ref() == Some(&self.path)
             && let Settings::Loaded(doc) = &s.settings
+            && doc["revision"] == self.doc["revision"]
         {
             self.doc["password_stored"] = doc["password_stored"].clone();
         }
@@ -1011,6 +1012,15 @@ mod tests {
             ..Default::default()
         };
         assert!(!e.matches(&s));
+        let reason = e
+            .run("test", |_, _| Ok(json!({"code":"tls_failed"})))
+            .unwrap_err();
+        e.failed_test(reason);
+        assert!(!e.dirty);
+        e.refresh_password(&s);
+        assert_eq!(e.doc["password_stored"], true);
+        assert!(e.matches(&s));
+        assert_eq!(e.probe_error, reason);
         e.edit("host", "another.example");
         assert_eq!(e.run("test", |_, _| panic!()), Err(PASSWORD_REQUIRED));
     }

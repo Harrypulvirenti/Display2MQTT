@@ -410,6 +410,18 @@ exec ./sim"#);
     edit("save", "");
     h.until(6, || !h.app.is_busy());
     assert_eq!(w.get_property("edit-state").unwrap(), view::text("retry"));
+    for (stored, expected) in [(true, "Saved"), (false, "Not set")] {
+        let mut s = h.app.state.borrow().clone();
+        let crate::status::Settings::Loaded(doc) = &mut s.settings else {
+            panic!()
+        };
+        std::sync::Arc::make_mut(doc)["password_stored"] = stored.into();
+        h.app.event(Event::Read(Box::new(s))).unwrap();
+        assert_eq!(
+            w.get_property("password-state").unwrap(),
+            view::text(expected)
+        );
+    }
     edit("retry", "");
     h.until(6, || !h.app.is_busy());
     assert_eq!(
