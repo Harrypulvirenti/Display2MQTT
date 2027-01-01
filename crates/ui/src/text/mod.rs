@@ -218,9 +218,6 @@ pub const ENTERED: &str = "Entered, not saved";
 pub const REMOVE_HELP: &str = "Removing the password also clears the user name.";
 
 pub const PASSWORD_CLEARED: &str = "Password cleared. Enter it again.";
-pub const DEVICE_COPIED: &str = "Device ID copied.";
-pub const PREFIX_COPIED: &str = "Topic prefix copied.";
-pub const COPY_FAILED: &str = "Couldn’t copy. Try again.";
 
 pub const PASSWORD_BUSY: &str =
     "Another program is changing a saved password. Wait a few seconds and try again.";

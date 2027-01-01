@@ -349,14 +349,14 @@ impl App {
                             .set(Some(zeroize::Zeroizing::new(value.to_string())));
                         true
                     };
-                    let notice = if !copied {
-                        crate::text::COPY_FAILED
+                    let state = if copied {
+                        id
                     } else if device {
-                        crate::text::DEVICE_COPIED
+                        "device-failed"
                     } else {
-                        crate::text::PREFIX_COPIED
+                        "prefix-failed"
                     };
-                    w.set_property("copy-message", view::text(notice))?;
+                    w.set_property("copy-state", view::text(state))?;
                 }
                 return Ok(());
             }

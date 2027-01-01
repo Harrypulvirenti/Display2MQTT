@@ -42,17 +42,18 @@ component SettingsScroll inherits Rectangle {
 component ReadingArea inherits FocusScope {
     in property <color> ink;
     in property <string> label;
+    in property <length> line-step: 40px;
     in-out property <length> offset <=> scroller.content-y;
     in-out property <length> extent <=> scroller.content-height;
     accessible-role: groupbox;
     accessible-label: label;
     key-pressed(event) => {
         if event.text == Key.DownArrow || event.text == Key.PageDown {
-            offset = min(0px, max(scroller.visible-height - scroller.content-height, offset - (event.text == Key.PageDown ? scroller.visible-height : 40px)));
+            offset = min(0px, max(scroller.visible-height - scroller.content-height, offset - (event.text == Key.PageDown ? scroller.visible-height : line-step)));
             return accept;
         }
         if event.text == Key.UpArrow || event.text == Key.PageUp {
-            offset = min(0px, offset + (event.text == Key.PageUp ? scroller.visible-height : 40px));
+            offset = min(0px, offset + (event.text == Key.PageUp ? scroller.visible-height : line-step));
             return accept;
         }
         return reject;
@@ -105,10 +106,14 @@ export component Preview inherits Window {
     in property <string> user;
     in property <string> password-state;
     in property <string> topic-prefix;
-    in-out property <string> copy-message;
+    in-out property <string> copy-state;
+    property <bool> copy-failed: copy-state=="device-failed" || copy-state=="prefix-failed";
+    out property <string> copy-message: copy-state=="copy-device" ? Words.device-copied :
+        copy-state=="copy-prefix" ? Words.prefix-copied : copy-failed ? Words.copy-failed : "";
+    out property <string> port-question: Words.entered-port + port + (encrypted ? Words.ask-plain : Words.ask-encrypted);
     in property <bool> choosing-port;
-    Timer { interval: 3s; running: root.copy-message!=""; triggered => { root.copy-message=""; } }
-    changed page => { if self.page!="home" { self.copy-message=""; } }
+    copy-timer := Timer { interval: 3s; running: root.copy-state!=""; triggered => { root.copy-state=""; } }
+    changed page => { if self.page!="home" { self.copy-state=""; } }
     in property <string> edit-name;
     in property <string> original;
     in-out property <length> broker-offset;
@@ -253,12 +258,12 @@ export component Preview inherits Window {
             property <length> row-size: root.long-names ? 72px : 39px;
             property <bool> failed: root.probe-error!="";
             property <bool> mode-action: parent.plain || !root.encrypted || root.choosing-port;
-            property <length> test-top: self.mode-action ? 270px : 228px;
+            property <length> test-top: self.mode-action && !root.choosing-port ? 270px : 228px;
             property <length> method-top: self.test-top + 52px;
             property <length> access-top: root.access ? 0px : self.method-top + 183px;
             function reveal-result() {
                 if self.visible-height > 0px && (self.failed || root.tested || self.mode-action) {
-                    self.reveal(self.test-top);
+                    self.reveal(root.choosing-port ? 218px : self.test-top);
                     self.reveal(168px);
                 }
             }
@@ -275,13 +280,22 @@ export component Preview inherits Window {
                     x: 0px; y: 8px + i*42px; text: label; color: root.quiet;
                 }
                 Field { x: 168px; y: 0px; width: 375px; label: Words.device-id; initial: root.device; dark: root.dark; enabled: !root.locked;
-                    focused => { broker.reveal(self.y); } edited(v) => { root.copy-message=""; root.perform("device",v); } }
-                Choice { x: 551px; y: 0px; width: 79px; label: Words.copy; accessible-label: Words.copy-device; dark: root.dark;
-                    enabled: !root.locked && root.device!=""; focused => { broker.reveal(self.y); } activate => { root.perform("copy-device",""); } }
-                Field { x: 168px; y: 42px; width: 375px; label: Words.prefix; initial: root.topic-prefix; read-only: true;
-                    dark: root.dark; enabled: !root.locked; focused => { broker.reveal(self.y); } }
-                Choice { x: 551px; y: 42px; width: 79px; label: Words.copy; accessible-label: Words.copy-prefix; dark: root.dark;
-                    enabled: !root.locked; focused => { broker.reveal(self.y); } activate => { root.perform("copy-prefix",""); } }
+                    focused => { broker.reveal(self.y); } edited(v) => { root.copy-state=""; root.perform("device",v); } }
+                Choice { x: 551px; y: 0px; width: 79px; label: root.copy-state=="copy-device" ? Words.copied : Words.copy; accessible-label: Words.copy-device; dark: root.dark;
+                    enabled: !root.locked && root.device!=""; focused => { broker.reveal(self.y); } activate => { root.perform("copy-device",""); copy-timer.restart(); } }
+                ReadingArea {
+                    x: 168px; y: 42px; width: 375px; height: 35px; ink: root.ink;
+                    label: Words.prefix + ", " + root.topic-prefix; line-step: 17px;
+                    enabled: !root.locked; extent: max(self.height,prefix.preferred-height);
+                    changed has-focus => { if self.has-focus { broker.reveal(self.y); } }
+                    prefix := Text { x: 10px; y: 0px; width: 345px; height: max(35px,self.preferred-height);
+                        text: root.topic-prefix; wrap: char-wrap; vertical-alignment: center; color: root.ink; }
+                }
+                Text { x: 0px; y: root.copy-state=="device-failed" ? 24px : 66px; width: 165px; font-size: 12px; color: Theme.foreground(root.dark ? #ff9da7 : #a02140);
+                    text: root.copy-failed ? root.copy-message : "";
+                    accessible-role: text; accessible-label: root.copy-message; accessible-live-region: polite; }
+                Choice { x: 551px; y: 42px; width: 79px; label: root.copy-state=="copy-prefix" ? Words.copied : Words.copy; accessible-label: Words.copy-prefix; dark: root.dark;
+                    enabled: !root.locked; focused => { broker.reveal(self.y); } activate => { root.perform("copy-prefix",""); copy-timer.restart(); } }
                 Field { x: 168px; y: 84px; width: 462px; label: Words.user-name; initial: root.user; dark: root.dark; enabled: !root.locked;
                     focused => { broker.reveal(self.y); } edited(v) => { root.perform("user",v); } }
                 Rectangle {
@@ -313,26 +327,29 @@ export component Preview inherits Window {
                         enabled: !root.locked; focused => { broker.reveal(126px); } activate => { root.perform("remove",""); } }
                 }
                 Text { x: 168px; y: 171px; width: 462px; height: 54px; wrap: word-wrap; font-size: 13px;
-                    text: root.encrypted ? Words.secure : Words.risk; color: root.quiet; }
+                    text: root.choosing-port ? root.port-question : root.encrypted ? Words.secure : Words.risk;
+                    color: root.choosing-port ? root.ink : root.quiet;
+                    accessible-role: text; accessible-label: self.text; accessible-live-region: polite; }
                 if broker.mode-action && !root.choosing-port: Choice {
                     x: 168px; y: 226px; width: 217px; dark: root.dark; label: root.encrypted ? Words.plain : Words.encrypt;
                     enabled: !root.locked; focused => { broker.reveal(168px); broker.reveal(self.y); }
                     activate => { root.perform(root.encrypted ? "plain" : "encrypt",""); }
                 }
                 if root.choosing-port: Rectangle {
-                    x: 0px; y: 226px; height: 36px;
+                    x: 168px; y: 226px; width: 462px; height: 36px;
                     property <bool> same-port: root.port==(root.encrypted ? "1883" : "8883");
                     for label[i] in [Words.usual + (root.encrypted ? "1883" : "8883"),Words.keep-port + root.port,Words.cancel]: Choice {
-                        x: 133px + (i==2 && parent.same-port ? 1 : i)*167px; width: 161px;
+                        x: i==2 ? parent.width - self.width : i*(self.width + 9px);
+                        width: parent.same-port ? 227px : 148px;
                         visible: i!=1 || !parent.same-port;
                         enabled: self.visible && !root.busy; label: label; dark: root.dark;
-                        focused => { broker.reveal(168px); broker.reveal(226px); }
+                        focused => { broker.reveal(168px); broker.reveal(218px); }
                         activate => { root.perform(i==0 ? "usual" : i==1 ? "keep-port" : "cancel-port",""); }
                     }
                 }
-                Choice { x: 168px; y: broker.test-top; width: 148px; dark: root.dark; label: Words.test; enabled: !root.locked;
+                if !root.choosing-port: Choice { x: 168px; y: broker.test-top; width: 148px; dark: root.dark; label: Words.test; enabled: !root.locked;
                     focused => { broker.reveal(168px); broker.reveal(self.y); } activate => { root.perform("test",""); } }
-                Text { x: 337px; y: broker.test-top - 6px; width: 295px; height: 48px;
+                if !root.choosing-port: Text { x: 337px; y: broker.test-top - 6px; width: 295px; height: 48px;
                     accessible-role: text; accessible-label: self.text; accessible-live-region: polite;
                     text: broker.failed ? root.probe-error : root.tested ? "✓  " + Words.test-ok : "";
                     color: broker.failed ? Theme.foreground(root.dark ? #ff9da7 : #a02140) : root.good;
@@ -423,8 +440,6 @@ export component Preview inherits Window {
             activate => { root.perform("resume",""); } }
         if root.home && root.restart-needed && !root.paused && !root.dirty && !plain && !retry && !conflict: Choice { x: 0px; y: root.footer-top; width: 120px; label: Words.restart; dark: root.dark;
             enabled: !root.locked; activate => { root.perform("restart",""); } }
-        if root.home && !root.access: Text { x: 359px; y: 35px; width: 270px; color: root.ink; font-size: 14px;
-            horizontal-alignment: right; accessible-role: text; accessible-label: self.text; accessible-live-region: polite; text: root.copy-message; }
         property <bool> advance: root.setup && (listing || (root.home && !root.dirty && !root.locked));
         property <bool> previous: root.setup && (listing || (root.home && !ask && !retry && !conflict));
         if root.stage=="broker" && !root.has-broker && previous: Choice { x: 218px; y: root.footer-top; width: 136px;

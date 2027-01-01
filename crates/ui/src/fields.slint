@@ -1,7 +1,6 @@
 component Field inherits Rectangle {
     in property <string> label;
     in property <string> initial;
-    in property <bool> read-only;
     in property <bool> enabled;
     in property <bool> dark;
     callback edited(string);
@@ -19,7 +18,7 @@ component Field inherits Rectangle {
             x: min(0px, max(parent.width - self.width, shift));
             width: max(parent.width, self.preferred-width + 3px);
             height: parent.height; vertical-alignment: center;
-            color: root.ink; single-line: true; read-only: root.read-only; text: root.initial; enabled: root.enabled;
+            color: root.ink; single-line: true; text: root.initial; enabled: root.enabled;
             accessible-role: text-input; accessible-label: root.label;
             selection-background-color: Theme.selected(#b9480f);
             selection-foreground-color: Theme.on-selected(#ffffff);

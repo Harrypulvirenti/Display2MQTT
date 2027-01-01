@@ -139,9 +139,12 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         "home-failed",
         "home-plain",
         "home-port",
+        "home-port-encrypted",
+        "home-device-copied",
         "home-discovery",
         "home-copied",
         "home-copy-failed",
+        "home-device-copy-failed",
         "setup-entered",
         "setup-plain",
         "setup-tested",
@@ -599,14 +602,17 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if let crate::status::Settings::Loaded(doc) = &mut sample.settings {
                         let d = std::sync::Arc::make_mut(doc);
-                        if *name == "home-plain" {
+                        if matches!(*name, "home-plain" | "home-port-encrypted") {
                             d["effective_mqtt"]["tls"] = json!(false);
                             d["effective_mqtt"]["port"] = json!(1883);
                             d["settings"]["mqtt"] = d["effective_mqtt"].clone();
                         }
                         if *name == "home-long" {
-                            d["effective_mqtt"]["topic_prefix"] = json!("floor/office/displays");
-                            d["settings"]["mqtt"]["topic_prefix"] = json!("floor/office/displays");
+                            d["effective_mqtt"]["topic_prefix"] = json!(
+                                "building/floor/office/large-displays/desk-with-two-connected-screens"
+                            );
+                            d["settings"]["mqtt"]["topic_prefix"] =
+                                d["effective_mqtt"]["topic_prefix"].clone();
                         }
                         if *name == "home-discovery" {
                             d["settings"]["mqtt"]["discovery"] = json!({"enabled":true});
@@ -623,6 +629,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     match *name {
+                        "home-port-encrypted" => e.edit("encrypt", ""),
                         "setup-entered" => {
                             e.edit("user", "desktop");
                             e.edit("replace", "");
@@ -689,16 +696,14 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         _ => {}
                     }
                     e.bind(&w)?;
-                    if matches!(*name, "home-copied" | "home-copy-failed") {
-                        w.set_property(
-                            "copy-message",
-                            view::text(if *name == "home-copied" {
-                                crate::text::PREFIX_COPIED
-                            } else {
-                                crate::text::COPY_FAILED
-                            }),
-                        )?;
-                    }
+                    let copy = match *name {
+                        "home-copied" => "copy-prefix",
+                        "home-device-copied" => "copy-device",
+                        "home-copy-failed" => "prefix-failed",
+                        "home-device-copy-failed" => "device-failed",
+                        _ => "",
+                    };
+                    w.set_property("copy-state", view::text(copy))?;
                     if matches!(*name, "home-access" | "home-names" | "home-discovery") {
                         w.set_property("broker-offset", (-270).into())?;
                     }
@@ -1314,7 +1319,7 @@ fn broker_failure_and_scrollbar_use_visible_space() {
         ("edit-state", "failed"),
         ("edit-message", crate::text::TLS_FAILED),
         ("probe-error", crate::text::TLS_FAILED),
-        ("copy-message", crate::text::PREFIX_COPIED),
+        ("copy-state", "copy-prefix"),
     ] {
         w.set_property(key, crate::view::text(value)).unwrap();
     }
@@ -1330,8 +1335,8 @@ fn broker_failure_and_scrollbar_use_visible_space() {
     }));
     let white = |x: usize, y: usize| pixels[y * 930 + x].r == 255;
     assert!(
-        (30..58).any(|y| (620..870).any(|x| white(x, y))),
-        "missing copy feedback"
+        !(30..58).any(|y| (620..870).any(|x| white(x, y))),
+        "feedback belongs on the button"
     );
     assert!(
         (376..412).any(|y| (574..870).any(|x| white(x, y))),
@@ -1486,4 +1491,130 @@ fn connection_keyboard_reaches_copy_and_both_methods() {
         );
     }
     assert!(matches!(w.get_property("broker-offset"),Ok(Value::Number(y)) if y<0.));
+}
+
+#[test]
+fn connection_feedback_stays_beside_the_value() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    let w = crate::compile(crate::PREVIEW)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    crate::view::theme(&w, Some(contrast(true))).unwrap();
+    for (key, value) in [
+        ("page", "home"),
+        ("edit-mode", "home"),
+        ("device", "desk"),
+        ("topic-prefix", "display2mqtt"),
+    ] {
+        w.set_property(key, crate::view::text(value)).unwrap();
+    }
+    for key in ["editing", "encrypted"] {
+        w.set_property(key, true.into()).unwrap();
+    }
+    w.show().unwrap();
+    window.set_size(PhysicalSize::new(930, 590));
+    let render = || {
+        let mut pixels = vec![Rgb8Pixel::default(); 930 * 590];
+        window.request_redraw();
+        assert!(window.draw_if_needed(|r| {
+            r.render(&mut pixels, 930);
+        }));
+        pixels
+    };
+    let original = render();
+    assert!(
+        (148..183).all(|y| original[y * 930 + 407].r == 0),
+        "prefix has a field border"
+    );
+    for (state, top) in [
+        ("copy-device", 106),
+        ("copy-prefix", 148),
+        ("device-failed", 106),
+        ("prefix-failed", 148),
+    ] {
+        w.set_property("copy-state", crate::view::text(state))
+            .unwrap();
+        let pixels = render();
+        let mut changed = 0;
+        for (i, (a, b)) in original.iter().zip(pixels).enumerate() {
+            if *a == b {
+                continue;
+            }
+            let (x, y) = (i % 930, i / 930);
+            assert!(
+                if state.ends_with("-failed") {
+                    (239..407).contains(&x) && (top..top + 42).contains(&y)
+                } else {
+                    (790..869).contains(&x) && (top..top + 36).contains(&y)
+                },
+                "unexpected movement at {x},{y}"
+            );
+            changed += 1;
+        }
+        assert!(changed > 20, "missing feedback for {state}");
+    }
+    w.set_property("topic-prefix", crate::view::text(&"w".repeat(62)))
+        .unwrap();
+    let wrapped = render();
+    assert!(
+        (170..182).any(|y| (417..475).any(|x| wrapped[y * 930 + x].r == 255)),
+        "long prefix must wrap"
+    );
+}
+
+#[test]
+fn connection_port_question_replaces_the_probe() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();
+    let w = crate::compile(crate::PREVIEW)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    crate::view::theme(&w, Some(contrast(true))).unwrap();
+    for (key, value) in [
+        ("page", "home"),
+        ("edit-mode", "home"),
+        ("port", "8884"),
+        ("edit-state", "failed"),
+        ("probe-error", crate::text::TLS_FAILED),
+    ] {
+        w.set_property(key, crate::view::text(value)).unwrap();
+    }
+    for key in ["editing", "choosing-port"] {
+        w.set_property(key, true.into()).unwrap();
+    }
+    w.show().unwrap();
+    window.set_size(PhysicalSize::new(930, 590));
+    for encrypted in [true, false] {
+        w.set_property("encrypted", encrypted.into()).unwrap();
+        let mut pixels = vec![Rgb8Pixel::default(); 930 * 590];
+        window.request_redraw();
+        assert!(window.draw_if_needed(|r| {
+            r.render(&mut pixels, 930);
+        }));
+        let ink = |x: usize, y: usize| pixels[y * 930 + x].r == 255;
+        assert!(
+            (330..365).any(|y| ink(407, y) && ink(868, y)),
+            "decision must span field column"
+        );
+        assert!(
+            !(374..386).any(|y| (407..869).any(|x| ink(x, y))),
+            "old probe is still visible"
+        );
+        let question = if encrypted {
+            "You entered port 8884. Which port should be used without encryption?"
+        } else {
+            "You entered port 8884. Which port should be used with encryption?"
+        };
+        assert_eq!(
+            w.get_property("port-question").unwrap(),
+            crate::view::text(question)
+        );
+    }
 }
