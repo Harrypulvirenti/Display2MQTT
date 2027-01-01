@@ -47,7 +47,8 @@ async def check_pc(hass, base):
     @callback
     def inspect(data):
         nonlocal error
-        error = error or problem(data)
+        if error != "disconnected":
+            error = problem(data)
         if error:
             updated.set()
 
@@ -168,6 +169,8 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
             reason, profiles = await self._check
         except asyncio.CancelledError:
             if self._check is not None:
+                self._check = None
+                self.context.pop("checking", None)
                 raise
             return self.async_abort(reason="cancelled")
         if self._check is None:

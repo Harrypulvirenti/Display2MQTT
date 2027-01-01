@@ -132,7 +132,7 @@ saved an old announcement. Check that the PC is running.
 
 - Clock difference (`stale`) — The PC considered the request too old.
   Synchronize both clocks. A PC clock a minute ahead can cause this.
-  Layout buttons will be refused until the clocks agree.
+  Layout buttons may also be refused until the clocks agree.
 - Other refusal — Look up the [code](mqtt.md#result) reported by the PC.
   Layout buttons may be refused too.
 - No reply — Check delivery from Home Assistant to the PC on

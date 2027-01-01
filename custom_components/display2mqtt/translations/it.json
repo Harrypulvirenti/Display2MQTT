@@ -34,10 +34,10 @@
     },
     "create_entry": {
       "no_layouts": "Autorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
-      "stale": "Il PC ha rifiutato la richiesta di stato perché troppo vecchia (stale) su {base}/result. Sincronizza gli orologi del PC e di Home Assistant. I comandi dei pulsanti delle disposizioni saranno rifiutati finché gli orologi non saranno sincronizzati.",
+      "stale": "Il PC ha rifiutato la richiesta di stato perché troppo vecchia (stale) su {base}/result. Sincronizza gli orologi del PC e di Home Assistant. Anche i comandi dei pulsanti delle disposizioni potrebbero essere rifiutati finché gli orologi non saranno sincronizzati.",
       "refused": "Il PC ha rifiutato la richiesta di stato su {base}/result con il codice {code}. Anche i comandi dei pulsanti delle disposizioni potrebbero essere rifiutati.",
       "no_answer": "Nessuna risposta alla richiesta di stato su {base}/result. Verifica la consegna dei messaggi su {base}/command e {base}/result. Verifica che un pulsante di disposizione funzioni prima di farvi affidamento.",
-      "stale_no_layouts": "Il PC ha rifiutato la richiesta di stato perché troppo vecchia (stale) su {base}/result. Sincronizza gli orologi del PC e di Home Assistant. I comandi dei pulsanti delle disposizioni saranno rifiutati finché gli orologi non saranno sincronizzati.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
+      "stale_no_layouts": "Il PC ha rifiutato la richiesta di stato perché troppo vecchia (stale) su {base}/result. Sincronizza gli orologi del PC e di Home Assistant. Anche i comandi dei pulsanti delle disposizioni potrebbero essere rifiutati finché gli orologi non saranno sincronizzati.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
       "refused_no_layouts": "Il PC ha rifiutato la richiesta di stato su {base}/result con il codice {code}. Anche i comandi dei pulsanti delle disposizioni potrebbero essere rifiutati.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla.",
       "no_answer_no_layouts": "Nessuna risposta alla richiesta di stato su {base}/result. Verifica la consegna dei messaggi su {base}/command e {base}/result. Verifica che un pulsante di disposizione funzioni prima di farvi affidamento.\n\nAutorizza una disposizione in Display2MQTT sul PC, poi scegli Configura in Home Assistant per mostrarla."
     }

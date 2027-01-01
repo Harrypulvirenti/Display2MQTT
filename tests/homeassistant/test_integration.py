@@ -298,6 +298,7 @@ async def test_setup_announcement(hass, mqtt_mock, event, reason):
         await asyncio.sleep(.02)
         if event == "disconnect":
             async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, False)
+            send(hass, "diagnostics", DIAG)
         elif event == "diagnostics":
             send(hass, "diagnostics", DIAG)
         elif event != "silence":
@@ -621,7 +622,8 @@ def test_connection_guide():
     assert "password and commands" in before and "automatically" in before
 
 
-@pytest.mark.parametrize("event", ["restart", "during_status", "duplicate", "abort", "abort_status"])
+@pytest.mark.parametrize("event", ["restart", "during_status", "duplicate", "abort", "abort_status",
+                                  "retry", "old_schema", "old_discovery"])
 async def test_confirmation_lifecycle(hass, mqtt_mock, event):
     flow = hass.config_entries.flow
     step = await flow.async_init(DOMAIN, context={"source": "user"},
@@ -644,6 +646,17 @@ async def test_confirmation_lifecycle(hass, mqtt_mock, event):
                  for _ in range(2 if event == "duplicate" else 1)]
         await asyncio.sleep(.03)
         assert mqtt_mock.is_active_subscription(BASE + "/availability")
+        if event == "retry":
+            tasks[0].cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await tasks[0]
+            for topic in ("availability", "diagnostics", "result", "state"):
+                assert not mqtt_mock.is_active_subscription(f"{BASE}/{topic}")
+            tasks[0] = asyncio.create_task(flow.async_configure(flow_id, {}))
+            await asyncio.sleep(.03)
+        if event.startswith("old_"):
+            old = dict(DIAG, discovery=True) if event == "old_discovery" else dict(DIAG, schema_version=2)
+            send(hass, "diagnostics", old, retain=True)
         send(hass, "diagnostics", DIAG)
         await asyncio.sleep(.02)
         if event == "abort":
@@ -676,10 +689,12 @@ async def test_confirmation_lifecycle(hass, mqtt_mock, event):
 
 
 @pytest.mark.parametrize("language,expected", [
-    ("en", ["until the clocks agree", "may be refused too", "before relying on it"]),
-    ("it", ["finché gli orologi", "potrebbero essere rifiutati", "prima di farvi affidamento"]),
+    ("en", ["may also be refused until the clocks agree", "may be refused too", "before relying on it"]),
+    ("it", ["potrebbero essere rifiutati finché gli orologi", "potrebbero essere rifiutati", "prima di farvi affidamento"]),
 ])
 def test_warning_certainty(language, expected):
+    if language == "en":
+        assert expected[0] in Path("docs/home-assistant.md").read_text()
     path = Path(f"custom_components/display2mqtt/translations/{language}.json")
     texts = json.loads(path.read_text())["config"]["create_entry"]
     for key, phrase in zip(("stale", "refused", "no_answer"), expected, strict=True):
