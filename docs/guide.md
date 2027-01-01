@@ -79,9 +79,9 @@ Right-click the icon for **Settings** and [other tray controls](tray.md).
 Arrange your screens in Windows Settings under System → Display.
 Open Display2MQTT and choose **Displays** → **Manage profiles**.
 
-- Choose **Save current layout**. Replace **My layout** with a name you recognise.
-  Check the **Automation name** below it before choosing **Save changes**. For example,
-  **Desk + TV** becomes `desk_tv`. The app uses lowercase English letters and digits,
+- Choose **Save current layout**. Replace *My layout* with a name you recognise.
+  Check the *Automation name* below it before choosing **Save changes**. For example,
+  *Desk + TV* becomes `desk_tv`. The app uses lowercase English letters and digits,
   separates groups with underscores, falls back to `layout` and adds a number if needed.
 - Choose **Rename**, edit the name and choose **Rename** again. This changes the name on
   this PC only. The automation name stays the same and no restart is needed.
