@@ -22,84 +22,8 @@ If you already use it, keep your existing users and settings.
    Integrations* and set up the discovered MQTT broker.
 
 A separate login lets you change the PC password without changing the others.
-By itself it does not limit which messages a login can send.
-
-### Find Home Assistant’s own login
-
-1. Open *Settings → Devices & services → MQTT*. Find the broker entry.
-2. Open the three-dot menu beside that entry and choose *Reconfigure*.
-3. Read *Username* and close the window without saving. Keep that name
-   handy for the access list. Home Assistant can use a different login
-   from both `homeassistant` and `addons`. See [MQTT broker settings](https://www.home-assistant.io/integrations/mqtt/).
-
-### Optional access list
-
-*Read this before changing anything.* When the broker enforces an access
-list, every other login needs rules in that file too, including Home
-Assistant’s own login. Devices and services without the right rules will
-stop working. Keep a copy of the current settings and files.
-
-> [Users of the Mosquitto broker app report](https://github.com/home-assistant/app-mosquitto/issues/5)
-> that some 7.x versions, including 7.1.0, ignore the access list even when
-> the log says it loaded. The report was still open on 30 December 2026.
-> With an affected version, anyone with a login on that broker can switch
-> the layouts you allowed. Consider who has access before choosing layouts.
-> The app also accepts Home Assistant user accounts.
-
-1. Open the Home Assistant `share` folder, for example through a network
-   share (SMB). Create the `mosquitto` folder inside it if needed. If you
-   already use a custom folder or access list, update those files instead
-   of replacing them.
-2. In that folder, create a plain text file named `accesscontrollist` with
-   no extension. Start with the two accounts required by the app. Add the
-   [PC rules](mqtt.md#credentials) below them. Replace the first `gaming-pc`
-   with the PC login and the rest with the device ID. If you changed the
-   topic prefix, change it here too.
-
-```text
-user homeassistant
-topic readwrite #
-
-user addons
-topic readwrite #
-
-user gaming-pc
-topic write display2mqtt/gaming-pc/availability
-topic write display2mqtt/gaming-pc/state
-topic write display2mqtt/gaming-pc/diagnostics
-topic write display2mqtt/gaming-pc/result
-topic read  display2mqtt/gaming-pc/command
-topic read  display2mqtt/gaming-pc/profile/set
-topic write homeassistant/device/display2mqtt_gaming-pc/config
-topic read  homeassistant/status
-```
-
-3. If the *Username* you found above is different from both built-in
-   accounts, add a separate `user` line with that exact name and put
-   `topic readwrite #` on the next line for Home Assistant. Add a `user`
-   line and the topics each remaining login needs. Keep the
-   PC’s two control topics (`command` and `profile/set`) read-only for the
-   PC. Avoid giving other devices permission to write to them.
-4. In the same folder, create `acl.conf` with this single line for the
-   default folder.
-
-```text
-acl_file /share/mosquitto/accesscontrollist
-```
-
-5. In the app’s *Configuration*, set `customize` to use these settings.
-   Save, restart the app and check that all your devices still work.
-
-```yaml
-customize:
-  active: true
-  folder: mosquitto
-```
-
-To go back, restore your saved files and settings and restart the app.
-If you started with custom settings off, set `customize.active` back to
-`false`. If you already used other custom files, keep them enabled and
-undo only the access list changes.
+You do not need to change any other broker setting. Anyone with a login on
+this broker can switch the layouts you allow, so share its logins with care.
 
 ## Choose how the PC connects
 
