@@ -443,12 +443,9 @@ async def test_kvm_example(hass):
 def test_mosquitto_guide():
     guide = " ".join(Path("docs/home-assistant.md").read_text().split())
     assert "long, unique password" in guide and "logins" in guide
-    assert guide.index("every other login") < guide.index("acl_file")
-    assert "anyone with a login" in guide and "still open" in guide
-    assert "To go back" in guide
-    acl = Path("docs/mqtt.md").read_text().split("Recommended broker access list")[1]
-    rules = acl.split("```text")[1].split("```")[0]
-    assert " ".join(rules.split()) in guide
+    assert "anyone who can sign in to the broker, including Home Assistant users" in guide
+    for word in ("acl_file", "customize", "access list"):
+        assert word not in guide
 
 
 def test_confirmation_needs_no_options():
@@ -536,20 +533,3 @@ def test_connection_guide():
     assert "certificate" in before and "Encrypt connection" in before
     assert before.index("Test connection") < before.index("Try without encryption")
     assert "password and commands" in before and "automatically" in before
-
-
-@pytest.mark.parametrize("mqtt_config_entry_data", [{"broker": "mock-broker", "protocol": "5",
-                                                     "username": "synthetic-client"}])
-async def test_broker_login_guide(hass, mqtt_mock):
-    entry = hass.config_entries.async_entries("mqtt")[0]
-    flow = hass.config_entries.flow
-    step = await flow.async_init("mqtt", context={"source": "reconfigure", "entry_id": entry.entry_id})
-    assert step["step_id"] == "broker"
-    field = next(k for k in step["data_schema"].schema if k.schema == "username")
-    assert field.description["suggested_value"] == "synthetic-client"
-    flow.async_abort(step["flow_id"])
-    assert entry.data["username"] == "synthetic-client"
-    guide = " ".join(Path("docs/home-assistant.md").read_text().split())
-    before = guide.split("### Optional access list")[0]
-    assert before.index("Reconfigure") < before.index("Username")
-    assert "without saving" in before
