@@ -45,8 +45,8 @@ Others on your network could read your password and commands.
    have other causes. Read the warning beside **Encryption** before choosing
    **Try without encryption**.
 3. With the default port, the PC automatically retries on `1883`. If you
-   supplied a port, choose **Use port 1883** or **Keep port** with your
-   current number. The PC waits for your choice before trying again.
+   supplied a port, choose *Use port 1883* or keep your current
+   number (for example, *Keep port 8884*). The PC waits for your choice before trying again.
 4. If asked, enter your password again and choose **Test connection**.
    Look for *Connected and signed in.* This test cannot check message delivery.
 

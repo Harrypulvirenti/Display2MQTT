@@ -108,7 +108,7 @@ export component Preview inherits Window {
     in-out property <string> copy-message;
     in property <bool> choosing-port;
     Timer { interval: 3s; running: root.copy-message!=""; triggered => { root.copy-message=""; } }
-    changed page => { self.copy-message=""; }
+    changed page => { if self.page!="home" { self.copy-message=""; } }
     in property <string> edit-name;
     in property <string> original;
     in-out property <length> broker-offset;

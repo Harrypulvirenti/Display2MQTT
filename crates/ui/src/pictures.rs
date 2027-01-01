@@ -1310,6 +1310,7 @@ fn broker_failure_and_scrollbar_use_visible_space() {
         ("edit-state", "failed"),
         ("edit-message", crate::text::TLS_FAILED),
         ("probe-error", crate::text::TLS_FAILED),
+        ("copy-message", crate::text::PREFIX_COPIED),
     ] {
         w.set_property(key, crate::view::text(value)).unwrap();
     }
@@ -1324,6 +1325,10 @@ fn broker_failure_and_scrollbar_use_visible_space() {
         r.render(&mut pixels, 930);
     }));
     let white = |x: usize, y: usize| pixels[y * 930 + x].r == 255;
+    assert!(
+        (30..58).any(|y| (620..870).any(|x| white(x, y))),
+        "missing copy feedback"
+    );
     assert!(
         (376..412).any(|y| (574..870).any(|x| white(x, y))),
         "no error next to test"
