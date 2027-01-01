@@ -1018,6 +1018,15 @@ fn check_frame(name: &str, percent: usize, stride: usize, pixels: &[Rgb8Pixel]) 
         );
     }
 }
+// Expose the actual Window.icon binding to the headless interpreter tests.
+#[cfg(test)]
+pub fn observe_window_icon(source: &str) -> String {
+    source.replace(
+        "inherits Window {",
+        "inherits Window { out property <image> observed-icon: root.icon;",
+    )
+}
+
 #[cfg(test)]
 pub fn headless() {
     // Setup remains open while the confirmation gets its own window.
@@ -1725,4 +1734,47 @@ fn connection_review_keyboard_follows_port_and_encryption_choices() {
         assert_eq!(press(Key::Return), "test");
         w.hide().unwrap();
     }
+}
+
+#[test]
+fn product_ico_matches_svg() {
+    headless();
+    let sizes = [16u32, 20, 24, 32, 40, 48, 64, 256];
+    let mut ico = vec![0, 0, 1, 0, sizes.len() as u8, 0];
+    let mut images = Vec::new();
+    for size in sizes {
+        // Change only the viewport. Keep the SVG viewBox for vector scaling.
+        let svg = include_str!("icon.svg").replacen(
+            r#"width="32" height="32""#,
+            &format!(r#"width="{size}" height="{size}""#),
+            1,
+        );
+        let pixels = slint::Image::load_from_svg_data(svg.as_bytes())
+            .unwrap()
+            .to_rgba8()
+            .unwrap();
+        assert_eq!((pixels.width(), pixels.height()), (size, size));
+        let offset = images.len();
+        let mut encoder = png::Encoder::new(&mut images, size, size);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(pixels.as_bytes())
+            .unwrap();
+
+        // ICO uses zero for 256, one plane and 32 bits per pixel.
+        ico.extend([size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
+        ico.extend(((images.len() - offset) as u32).to_le_bytes());
+        ico.extend(((6 + sizes.len() * 16 + offset) as u32).to_le_bytes());
+    }
+    ico.extend(images);
+    let path = "src/icon.ico";
+    if std::env::var("DISPLAY2MQTT_UPDATE_ICON").as_deref() == Ok("1") {
+        std::fs::write(path, &ico).unwrap();
+    }
+    assert!(
+        std::fs::read(path).is_ok_and(|bytes| bytes == ico),
+        "rerun this test with DISPLAY2MQTT_UPDATE_ICON=1 to regenerate src/icon.ico"
+    );
 }

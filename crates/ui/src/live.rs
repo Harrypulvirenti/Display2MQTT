@@ -932,6 +932,20 @@ fn create(
     Ok((app, rx))
 }
 #[cfg(windows)]
+fn select_backend() -> std::result::Result<(), slint::PlatformError> {
+    // Slint sets ICON_SMALL. Windows uses a separate ICON_BIG for the
+    // taskbar and Alt+Tab. Load group 1 from this executable for every window.
+    use slint::winit_030::winit::{
+        platform::windows::{IconExtWindows, WindowAttributesExtWindows},
+        window::Icon,
+    };
+    let icon = Icon::from_resource(1, None).ok();
+    slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(move |attrs| attrs.with_taskbar_icon(icon.clone()))
+        .select()
+}
+
+#[cfg(windows)]
 pub fn run(quiet: bool) -> Result<()> {
     use crate::instance::{self, Start};
     let dir = display2mqtt_windows::state_dir(true);
@@ -946,11 +960,13 @@ pub fn run(quiet: bool) -> Result<()> {
         Err(error) => {
             let message = crate::startup_error(error.kind());
             if !quiet {
+                select_backend()?;
                 notice(message)?.run()?;
             }
             return Err(message.into());
         }
     };
+    select_backend()?;
     let tray = compile(crate::TRAY)?
         .component("Tray")
         .ok_or("missing tray")?

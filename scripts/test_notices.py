@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS.parent / 'tests/tooling'))
-from test_build_windows import image
+from test_build_windows import image, stage_ui_image
 
 
 class Notices(unittest.TestCase):
@@ -258,7 +258,8 @@ esac""")
 if [ "$1" = --version ]; then echo cargo-xwin 0.25.0; exit; fi
 touch built
 [ -z "$FAIL" ]""")
-        for i, name in enumerate(('display2mqtt', 'display2mqtt-launcher', 'display2mqtt-ui')):
+        (self.release / 'display2mqtt-ui.exe').write_bytes(stage_ui_image(root))
+        for i, name in enumerate(('display2mqtt', 'display2mqtt-launcher')):
             (self.release / (name + '.exe')).write_bytes(image(subsystem=2 if i else 3) + bytes([i]))
 
     def tool(self, path, body):
