@@ -8,7 +8,10 @@ use slint_interpreter::{ComponentInstance, Value};
 pub fn action(s: &Snapshot, id: &str, name: &str) -> Option<Action> {
     match id {
         "extend" => Some(Action::Extend),
-        "profile" if s.profiles.iter().any(|p| p == name) => Some(Action::Switch(name.into())),
+        "profile" if s.profiles.iter().any(|p| p == name) => Some(Action::Switch {
+            key: name.into(),
+            label: s.label(name).into(),
+        }),
         "pause" if s.running == Some(true) => Some(Action::Pause),
         "restart" if s.needs_restart() && s.mqtt => Some(Action::Resume),
         "resume" if s.running == Some(false) && s.mqtt => Some(Action::Resume),
@@ -139,7 +142,22 @@ pub fn bind(
     for (key, val) in [
         (
             "current",
-            text(s.current.as_deref().unwrap_or(crate::text::CUSTOM_LAYOUT)),
+            text(
+                s.current
+                    .as_deref()
+                    .map(|key| s.label(key))
+                    .unwrap_or(crate::text::CUSTOM_LAYOUT),
+            ),
+        ),
+        (
+            "current-key",
+            text(s.current.as_deref().unwrap_or_default()),
+        ),
+        (
+            "profile-keys",
+            Value::Model(ModelRc::new(slint::VecModel::from(
+                s.profiles.iter().map(|n| text(n)).collect::<Vec<_>>(),
+            ))),
         ),
         ("message", text(msg)),
         ("connection", text(connection)),
@@ -173,7 +191,10 @@ pub fn bind(
         (
             "profiles",
             Value::Model(ModelRc::new(slint::VecModel::from(
-                s.profiles.iter().map(|n| text(n)).collect::<Vec<_>>(),
+                s.profiles
+                    .iter()
+                    .map(|n| text(s.label(n)))
+                    .collect::<Vec<_>>(),
             ))),
         ),
         (
@@ -245,7 +266,7 @@ pub fn bind(
         let mut offsets = vec![Value::Number(0.)];
         let mut bottom = 0;
         for name in &s.profiles {
-            bottom += match name.chars().count() {
+            bottom += match s.label(name).chars().count() {
                 0..=16 => 38,
                 17..=32 => 48,
                 33..=48 => 66,
@@ -263,7 +284,10 @@ pub fn bind(
         w.set_property("connected", s.connected.into())?;
         w.set_property(
             "long-names",
-            s.profiles.iter().any(|n| n.chars().count() > 18).into(),
+            s.profiles
+                .iter()
+                .any(|n| s.label(n).chars().count() > 18)
+                .into(),
         )?;
         w.set_property(
             "details",

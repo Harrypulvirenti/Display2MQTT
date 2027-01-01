@@ -29,7 +29,7 @@ details. Review these identifiers before sharing output. The CLI does not collec
 | `config remove-discovery [--dry-run \| --revision TOKEN]` | Preview the destination or request discovery removal with the daemon stopped. |
 | `config validate` | Check profile rules, layouts and any configured MQTT settings. |
 | `config init [--force \| --dry-run]` | Capture the layout as `current` and create an `<alias>_only` profile for each active display. Use `--dry-run` for a preview. |
-| `profiles capture NAME [--force]` | Save the current layout under a name of your choice. Quote names containing spaces. |
+| `profiles capture NAME [--display-name LABEL] [--force]` | Save the current layout under a name of your choice. Quote names containing spaces. |
 | `profiles list` | Show configured names in file order. |
 | `displays list` | Show connected displays, including inactive ones. |
 | `status` | Show the observed layout and a matching profile, or `unknown` when no match is available. |
@@ -110,6 +110,31 @@ before moving it aside. Keep both versions and review any independent edits befo
 If Windows cannot verify the permissions after publication, the settings are saved. Keep the
 returned revision and check the file permissions. Do not repeat the write.
 
+## Layout names
+
+The profile key is the **automation name**. For example, setup can create `current` (All displays),
+`dp_only` (DisplayPort only) and `hdmi_only` (HDMI only). Plain `profiles list`, `status` and
+`doctor` show both names when they differ, as in `dp_only — DisplayPort only`. Use the first
+name, including its exact case, in commands. Logs and JSON profile references use that key too.
+
+For a new layout, run `display2mqtt profiles capture desk --display-name "My desk"`.
+Recapturing with `--force` keeps the existing label unless you supply another.
+To change the local label, use **Rename** in the window or edit `display_name` under
+`[profiles.desk]` in TOML. In JSON, edit `settings.profiles.desk.display_name` with
+`config read` and `config write`. Omitting the field from a complete write removes the label.
+The PC then shows the key. An older program refuses a file containing `display_name`, so remove
+that field or restore a compatible backup before downgrading.
+
+Use 1–64 UTF-8 bytes of letters, numbers, single spaces between words and the punctuation
+`- _ . , ( ) + ' / &`. Use precomposed letters such as `é`. Controls, invisible characters,
+direction marks and combining accents are rejected. Capitalisation is preserved. After lowercasing,
+a label must differ from every other layout's label and automation name. Look-alike letters from
+different alphabets are not detected. Existing keys that differ only by case remain valid.
+
+**Changing the automation name breaks references to the old key.** Use
+[`profiles rename`](#change-one-profile) only when you intend to change the key. It keeps any
+explicit label. Update commands and automations, restart the daemon and review Home Assistant choices.
+
 ## Edit settings through JSON
 
 Plain `config read` prints display and profile counts and whether MQTT is configured.
@@ -124,7 +149,7 @@ An invalid file returns exit 3 with `"code":"invalid_settings"` and a one-based 
 syntax errors (`invalid_toml`). Reads and writes include `field` and a stable `reason` where
 known, for example `"field":"profiles.Desk.on[0].refresh","reason":"invalid_refresh"`.
 Array indexes start at zero. Other reasons include `invalid_port`, `invalid_host`, `invalid_device_id`,
-`invalid_topic_prefix`, `topic_overlap`, `invalid_topic`, `too_long`, `invalid_alias`, `invalid_profile_name`,
+`invalid_topic_prefix`, `topic_overlap`, `invalid_topic`, `too_long`, `invalid_alias`, `invalid_profile_name`, `invalid_display_name`, `duplicate_display_name`,
 `invalid_primary`, `empty_layout`, `overlap`, `invalid_resolution`, `invalid_display`, `invalid_position`,
 `invalid_rule`, `unknown_field`, `password_forbidden`, `invalid_value` and `invalid_field`.
 An unknown key reports its parent, or `settings` at the root. Paths stop at a password key.
@@ -215,7 +240,8 @@ order, then any unlisted new names in sorted order. Each list must contain uniqu
 
 In this example there was no password to remove. `changed` reports a file change.
 `password_cleared` reports whether the command removed at least one stored password.
-Either change sets `restart_required` to true.
+A change to `display_name` alone keeps approvals and passwords and returns `restart_required: false`.
+Changing daemon settings or clearing a password sets it to true.
 
 Treat the revision as opaque and pass it back unchanged. Null means create only if absent.
 The token detects ordinary edits between runs of the same program, including comment-only edits.
@@ -242,7 +268,7 @@ Each command takes the same stdin envelope, for example
 | `profiles delete Office` | `"deleted_profile":"Office"` |
 
 The CLI compares the parsed settings before and after an edit. Ask for confirmation before
-renaming or deleting an approved profile, changing its layout or the matching rules for any
+changing the key of an approved profile, deleting it, changing its layout or the matching rules for any
 alias it uses in `on` or `off`, or enabling MQTT restore. A complete write also requires
 confirmation when it grants or revokes approval, including creation of the first file with
 approved profiles. Adding the first broker activates existing `unattended = true` profiles and requires
@@ -455,7 +481,7 @@ The command never restores credentials to an unconfirmed destination.
 After success, set any replacement password with the returned revision and new device ID.
 If storage fails, retry only `set-password`. Restart after removing a password even if the
 file was unchanged.
-Use `--config PATH` for another file. **Restart the daemon after changing settings or passwords.**
+Use `--config PATH` for another file. **Restart the daemon after changing operational settings or passwords.**
 
 For development, a nonempty `DISPLAY2MQTT_MQTT_PASSWORD` overrides storage at startup.
 A password requires a nonempty `mqtt.username`. Omit both for anonymous access.
@@ -549,6 +575,10 @@ Run `display2mqtt.exe --json daemon status` for the daemon’s last observation.
 ```json
 {"schema_version":1,"exit_code":0,"running":true,"started":true,"connected":true,"last_error":null,"profile":"Desk","config_revision":"123-1234567890abcdef","config_path":"C:\\Example\\config.toml"}
 ```
+
+With MQTT configured, `config read` and a running daemon’s `daemon status` also report
+`runtime_revision` when available. The window compares these opaque values to avoid asking for
+a restart after local label or formatting changes. Always use `revision` for edits.
 
 `config_revision` identifies the exact text the daemon loaded, using the same revision as
 `config read`. It stays unchanged when the file is edited. It is null until known, when stopped,

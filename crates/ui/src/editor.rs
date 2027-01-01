@@ -236,7 +236,10 @@ impl Editor {
         };
         let mut message = self.message.to_owned();
         if status == "confirm" && self.mode == "home" {
-            let names = self.first_grants().collect::<Vec<_>>();
+            let names = self
+                .first_grants()
+                .map(|key| crate::status::shown(&self.doc, key))
+                .collect::<Vec<_>>();
             if !names.is_empty() {
                 message = format!("{CONFIRM_GRANTS}\n\n{}", names.join("\n"));
             }
@@ -265,7 +268,8 @@ impl Editor {
             ("user", m["username"].as_str().unwrap_or_default()),
             ("password-state", password),
             ("edit-name", &self.name),
-            ("original", &self.original),
+            ("original", crate::status::shown(&self.doc, &self.original)),
+            ("automation-name", &self.automation_name()),
         ] {
             if w.get_property(k)? != text(v) {
                 w.set_property(k, text(v))?
@@ -311,8 +315,15 @@ impl Editor {
                 if d["revision"]==self.doc["revision"]
                     && (self.dirty || self.mode!="home" || d["password_stored"]==self.doc["password_stored"]))
     }
+    fn automation_name(&self) -> String {
+        if self.mode == "capture" {
+            crate::setup::automation_name(&self.doc, &self.name)
+        } else {
+            self.original.clone()
+        }
+    }
     pub fn captured(&mut self, doc: &Value) -> Response<()> {
-        if !doc["settings"]["profiles"][&self.name].is_object()
+        if doc["settings"]["profiles"][self.automation_name()]["display_name"] != self.name
             || doc["revision"].as_str().is_none_or(str::is_empty)
         {
             return Err(CONFLICT);
@@ -402,7 +413,11 @@ impl Editor {
                     _ => "delete",
                 };
                 self.original = value.into();
-                self.name = value.into();
+                self.name = match id {
+                    "capture" => crate::setup::new_name(&self.doc),
+                    "rename" => crate::setup::proposal(&self.doc, value),
+                    _ => value.into(),
+                };
                 self.dirty = true;
                 return;
             }
@@ -589,7 +604,8 @@ impl Editor {
             "invalid_settings" => match v["reason"].as_str() {
                 Some("too_many_approved_profiles") => PROFILE_LIMIT,
                 Some("invalid_device_id") => DEVICE_HELP,
-                Some("invalid_profile_name") => CHECK_NAME,
+                Some("invalid_profile_name" | "invalid_display_name") => CHECK_NAME,
+                Some("duplicate_display_name") => NAME_TAKEN,
                 Some("invalid_host") => CHECK_HOST,
                 _ => CHECK_INPUT,
             },
@@ -630,7 +646,7 @@ impl Editor {
             return Err(INVALID);
         }
         self.message = "";
-        if self.mode == "capture" && self.doc["settings"]["profiles"].get(&self.name).is_some() {
+        if self.mode == "capture" && crate::setup::taken(&self.doc, &self.name) {
             return Err(NAME_TAKEN);
         }
         let home = self.mode == "home";
@@ -682,22 +698,38 @@ impl Editor {
             if clear {
                 request["clear_password"] = json!(true);
             }
-            if !home && self.mode != "init" && self.name.trim().is_empty() {
+            if matches!(self.mode, "capture" | "rename") && !crate::setup::valid_name(&self.name) {
                 return Err(CHECK_NAME);
             }
             let reply = match self.mode {
-                "capture" => call(&["profiles", "capture", "--", &self.name], Input::default()),
+                "capture" => call(
+                    &[
+                        "profiles",
+                        "capture",
+                        &format!("--display-name={}", self.name),
+                        "--",
+                        &self.automation_name(),
+                    ],
+                    Input::default(),
+                ),
                 "delete" => call(
                     &["profiles", "delete", "--", &self.original],
                     line(&request, &[]),
                 ),
-                "rename" => call(
-                    &["profiles", "rename", "--", &self.original, &self.name],
-                    line(&request, &[]),
-                ),
-                "home" | "init" => {
+                "rename" | "home" | "init" => {
                     for key in ["display_order", "profile_order", "settings"] {
                         request[key] = self.doc[key].clone()
+                    }
+                    if self.mode == "rename" {
+                        // The connection form suggests a broker when none exists.
+                        if self.first {
+                            request["settings"]
+                                .as_object_mut()
+                                .ok_or(INVALID)?
+                                .remove("mqtt");
+                        }
+                        request["settings"]["profiles"][&self.original]["display_name"] =
+                            json!(self.name);
                     }
                     call(&["config", "write"], line(&request, &[]))
                 }
@@ -707,7 +739,7 @@ impl Editor {
             self.warning = v["warnings"].as_array().is_some_and(|a| !a.is_empty())
                 || v["previously_allowed"] == true;
             if self.mode == "capture" {
-                if v["profile"] != self.name {
+                if v["profile"] != self.automation_name() {
                     return Err(INVALID);
                 }
                 return Ok(true);
@@ -926,20 +958,59 @@ mod tests {
         assert!(e.secret.is_empty());
     }
     #[test]
-    fn profile_commands_use_revision_and_end_options() {
+    fn readable_proposals_and_capture() {
+        let mut e = form();
+        e.edit("rename", "Zoo");
+        assert_eq!(e.name, "HDMI only");
+        assert_eq!(crate::status::shown(&e.doc, "Zoo"), "Zoo");
+        e.doc["settings"]["displays"]["a"]["technology"] = json!("hdmi");
+        e.edit("rename", "Zoo");
+        assert_eq!(e.name, "Zoo");
+        e.doc["settings"]["profiles"]["Zoo"]["display_name"] = json!("Old");
+        e.edit("rename", "Zoo");
+        assert_eq!(e.name, "Old");
+        e.edit("capture", "");
+        assert_eq!(e.name, "My layout");
+        e.edit("name", "書斎");
+        assert_eq!(e.automation_name(), "layout");
+        e.edit("name", "Desk + TV");
+        assert_eq!(e.automation_name(), "desk_tv");
+        e.edit("name", "a\u{345}");
+        assert_eq!(
+            e.run("save", |_, _| panic!("invalid name sent")),
+            Err(CHECK_NAME)
+        );
+        e.edit("name", "Zoo +");
+        e.run("save", |args, _| {
+            assert_eq!(
+                args,
+                ["profiles", "capture", "--display-name=Zoo +", "--", "zoo_2"]
+            );
+            Ok(json!({"profile":"zoo_2"}))
+        })
+        .unwrap();
+    }
+    #[test]
+    fn readable_rename_only_edits_settings() {
         let mut e = form();
         e.edit("rename", "Zoo");
         e.edit("name", "-Office");
         assert_eq!(
             e.run("save", |args, b| {
-                assert_eq!(args, ["profiles", "rename", "--", "Zoo", "-Office"]);
+                assert_eq!(args, ["config", "write"]);
+                let request = serde_json::from_slice::<Value>(&b).unwrap();
+                assert_eq!(
+                    request["settings"]["profiles"]["Zoo"]["display_name"],
+                    "-Office"
+                );
+                assert_eq!(request["settings"]["mqtt"]["device_id"], "pc");
                 assert_eq!(
                     serde_json::from_slice::<Value>(&b).unwrap()["revision"],
                     "opaque"
                 );
-                Ok(saved())
+                Ok(json!({"revision":"new","changed":true,"restart_required":false}))
             }),
-            Ok(true)
+            Ok(false)
         );
     }
     #[test]

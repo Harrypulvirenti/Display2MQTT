@@ -35,6 +35,9 @@ in Windows display settings, then [choose **Save current layout**](#save-or-chan
 
 **Back** and **Leave setup** discard unsaved edits. Saved steps stay.
 To review existing profiles, choose **About** → **Set up again** → **Continue**.
+This keeps your saved layouts and their names. Older layouts without a separate name still
+show their automation name. **Rename** suggests a name when the connections are clear.
+Only saving the edit changes what you see.
 
 ## Try a layout
 
@@ -76,8 +79,13 @@ Right-click the icon for **Settings** and [other tray controls](tray.md).
 Arrange your screens in Windows Settings under System → Display.
 Open Display2MQTT and choose **Displays** → **Manage profiles**.
 
-- Choose **Save current layout**, type a new name and choose **Save changes**.
-- Choose **Rename**, edit the name and choose **Rename** again. Update any automations.
+- Choose **Save current layout**. Replace **My layout** with a name you recognise.
+  Check the **Automation name** below it before choosing **Save changes**. For example,
+  **Desk + TV** becomes `desk_tv`. The app uses lowercase English letters and digits,
+  separates groups with underscores, falls back to `layout` and adds a number if needed.
+- Choose **Rename**, edit the name and choose **Rename** again. This changes the name on
+  this PC only. The automation name stays the same and no restart is needed.
+  [Changing the automation name](cli.md#layout-names) breaks commands using the old one.
 - To remove a profile, choose **Delete**, check the name and choose **Delete** again.
 - If asked about Home Assistant access, review the change before choosing **Continue**.
 

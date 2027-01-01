@@ -84,6 +84,8 @@ export component Preview inherits Window {
     in property <string> exit-note;
     in property <string> control;
     in property <[string]> profiles;
+    in property <[string]> profile-keys;
+    in property <string> current-key;
     in property <bool> busy;
     in property <bool> extending;
     in property <bool> can-control;
@@ -115,6 +117,7 @@ export component Preview inherits Window {
     copy-timer := Timer { interval: 3s; running: root.copy-state!=""; triggered => { root.copy-state=""; } }
     changed page => { if self.page!="home" { self.copy-state=""; } }
     in property <string> edit-name;
+    in property <string> automation-name;
     in property <string> original;
     in-out property <length> broker-offset;
     in property <bool> editing;
@@ -394,7 +397,7 @@ export component Preview inherits Window {
                                 broker.content-y = broker.visible-height - parent.height - parent.y;
                             }
                         }
-                        toggle => { root.perform("allow",name); } }
+                        toggle => { root.perform("allow",root.profile-keys[i]); } }
                 }
             }
             if !root.setup: Rectangle {
@@ -424,13 +427,14 @@ export component Preview inherits Window {
                     x: (root.setup ? 444px : 350px) + j*96px; width: 88px; label: label; dark: root.dark; enabled: self.visible && !root.locked;
                     accessible-label: label + ", " + name;
                     focused => { layouts.reveal(parent.y); }
-                    activate => { root.perform(j==0 ? "profile" : j==1 ? "rename" : "delete",name); }
+                    activate => { root.perform(j==0 ? "profile" : j==1 ? "rename" : "delete",root.profile-keys[i]); }
                 }
             }
         }
         if root.manage && !listing: Rectangle {
             x: 0px; y: 122px; width: 620px; height: 156px;
             Text { x: 0px; y: 0px; width: parent.width; text: root.original; wrap: char-wrap; color: root.ink; font-weight: 600; }
+            if root.edit-mode!="delete": Text { x: 145px; y: 110px; width: 465px; text: Words.automation-name + root.automation-name; wrap: char-wrap; font-size: 13px; color: root.quiet; }
             if root.edit-mode!="delete": Text { x: 0px; y: 72px; text: Words.name; color: root.quiet; }
             if root.edit-mode!="delete": Field { x: 145px; y: 63px; width: 465px; label: Words.name; dark: root.dark; initial: root.edit-name;
                 enabled: !root.locked; edited(v) => { root.perform("name",v); } }
@@ -599,8 +603,8 @@ export component Preview inherits Window {
                 }
                 label: name; panel-row: root.compact; card: !root.compact;
                 glyph: root.compact ? "" : root.screen; detail: root.compact ? "" : root.details[i];
-                enabled: !root.busy; dark: root.dark; selected: name == root.current;
-                activate => { root.perform("profile",name); }
+                enabled: !root.busy; dark: root.dark; selected: root.profile-keys[i] == root.current-key;
+                activate => { root.perform("profile",root.profile-keys[i]); }
             }
         }
         if root.profiles.length == 0 && !root.compact && !root.setup: Text { x: 0px; y: root.height - 158px; width: parent.width; wrap: word-wrap; color: root.quiet;

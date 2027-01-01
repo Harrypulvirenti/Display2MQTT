@@ -11,8 +11,8 @@ export component Question inherits Window {
     background: Theme.surface(dark ? #0d272d : #f5f9f8);
     property <color> ink: Theme.foreground(dark ? #e9f4f3 : #0c2a30);
     Text { x: 24px; y: 20px; font-size: 25px; font-weight: 600; color: root.ink; text: Words.keep-this-layout; }
-    Text { x: 24px; y: 67px; width: 380px; overflow: elide; font-size: 15px; color: Theme.foreground(root.dark ? #ffb27d : #b9480f); text: root.profile; }
-    Text { x: 24px; y: 98px; font-size: 14px; color: root.ink; text: Words.restoring-the-previous-layout-in + root.seconds + (root.seconds == 1 ? Words.second : Words.seconds); }
+    layout-name := Text { x: 24px; y: self.preferred-height > 26px ? 54px : 67px; width: 380px; wrap: char-wrap; font-size: 15px; color: Theme.foreground(root.dark ? #ffb27d : #b9480f); text: root.profile; }
+    Text { x: 24px; y: max(98px, layout-name.y + layout-name.preferred-height + 4px); font-size: 14px; color: root.ink; text: Words.restoring-the-previous-layout-in + root.seconds + (root.seconds == 1 ? Words.second : Words.seconds); }
     forward-focus: keys;
     keys := FocusScope {
         key-pressed(event) => {

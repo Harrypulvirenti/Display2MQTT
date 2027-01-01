@@ -622,7 +622,7 @@ impl App {
                     self.stale_read.set(self.refreshing.get());
                     self.state.borrow_mut().registered = Some(*on);
                 }
-                if let Action::Switch(name) = &a {
+                if let Action::Switch { key: name, .. } = &a {
                     self.answer(false);
                     if !self.superseded.get()
                         && matches!(
@@ -817,16 +817,16 @@ fn execute(
     let slow = || {
         let _ = events.send(Event::Slow);
     };
-    if let Action::Switch(name) = a {
+    if let Action::Switch { key, label } = a {
         if cancelled.load(Ordering::Acquire) {
             return Err(crate::text::SWITCH_CANCELLED);
         }
         return crate::confirm::switch(
             adapter::command(&exe, p, &a.args()),
-            name,
+            key,
             &slow,
             |ticket| {
-                let _ = events.send(Event::Ask(ticket, name.clone()));
+                let _ = events.send(Event::Ask(ticket, label.clone()));
             },
         );
     }

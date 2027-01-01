@@ -317,11 +317,12 @@ fn editor_renames_then_rejects_an_external_edit() {
     assert!(h.app.is_busy());
     h.until(6, || !h.app.is_busy());
     let s = read();
-    assert!(s.profiles.iter().any(|name| name == "Office"));
+    assert!(s.profiles.contains(&old));
+    assert!(fs::read_to_string(h.settings()).unwrap().contains("Office"));
     let path = s.path.clone().unwrap();
     h.app.state.replace(s);
     h.app.open("manage").unwrap();
-    edit("delete", "Office");
+    edit("delete", &old);
     use std::io::Write;
     writeln!(
         fs::OpenOptions::new().append(true).open(path).unwrap(),
@@ -330,21 +331,21 @@ fn editor_renames_then_rejects_an_external_edit() {
     .unwrap();
     edit("save", "");
     h.until(6, || !h.app.is_busy());
-    assert!(read().profiles.iter().any(|name| name == "Office"));
+    assert!(read().profiles.contains(&old));
     assert_eq!(
         w.get_property("edit-message").unwrap(),
         view::text(crate::text::CONFLICT)
     );
     edit("reload", "");
-    edit("delete", "Office");
+    edit("delete", &old);
     edit("save", "");
     h.until(6, || !h.app.is_busy());
-    assert!(!read().profiles.iter().any(|name| name == "Office"));
+    assert!(!read().profiles.contains(&old));
     edit("capture", "");
     edit("name", "Saved");
     edit("save", "");
     h.until(6, || !h.app.is_busy());
-    assert!(read().profiles.iter().any(|name| name == "Saved"));
+    assert!(read().profiles.iter().any(|name| name == "saved"));
     edit("capture", "");
     edit("name", "Saved");
     edit("save", "");
@@ -768,21 +769,39 @@ fn setup_only_on_missing_then_save_connect_try_rename_and_skip() {
     assert!(!file.contains("[mqtt") && !file.contains("unattended = true"));
     assert_eq!(
         h.app.state.borrow().profiles,
-        ["All displays", "DisplayPort", "HDMI"]
+        ["current", "dp_only", "hdmi_only"]
     );
     h.step("previous");
     h.stage("displays");
     h.step("next");
     assert_eq!(fs::read_to_string(h.settings()).unwrap(), file);
-    h.click("profile", "DisplayPort");
+    h.click("profile", "dp_only");
     h.until(6, || h.app.prompt.borrow().is_some());
+    assert_eq!(
+        h.app
+            .prompt
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .window
+            .get_property("profile")
+            .unwrap(),
+        view::text("DisplayPort only")
+    );
     h.app.answer(false);
     h.until(8, || !h.app.is_busy());
-    h.click("rename", "DisplayPort");
+    h.click("rename", "dp_only");
     h.click("name", "Desk");
     h.step("save");
     h.stage("profiles");
-    assert!(h.app.state.borrow().profiles.contains(&"Desk".to_string()));
+    assert!(
+        h.app
+            .state
+            .borrow()
+            .profiles
+            .contains(&"dp_only".to_string())
+    );
+    assert!(fs::read_to_string(h.settings()).unwrap().contains("Desk"));
     h.step("next");
     h.stage("broker");
     h.step("leave");
@@ -953,7 +972,7 @@ fn first_broker_names_grants_before_clearing_and_cancel_keeps_everything() {
     let Value::String(message) = w.get_property("edit-message").unwrap() else {
         panic!()
     };
-    for name in ["current", "hdmi_only", "dp_only"] {
+    for name in ["All displays", "HDMI only", "DisplayPort only"] {
         assert!(message.contains(name), "{message}");
     }
     h.step("cancel");

@@ -16,6 +16,7 @@ pub enum Settings {
 pub struct Snapshot {
     pub running: Option<bool>,
     pub connected: bool,
+    pub runtime_revision: Option<String>,
     pub config_revision: Option<String>,
     pub started: bool,
     pub registered: Option<bool>,
@@ -88,10 +89,28 @@ pub fn missing_password(doc: &Value) -> bool {
             .is_some_and(|user| !user.is_empty())
 }
 
+pub fn shown<'a>(doc: &'a Value, key: &'a str) -> &'a str {
+    doc["settings"]["profiles"][key]["display_name"]
+        .as_str()
+        .unwrap_or(key)
+}
 impl Snapshot {
+    pub fn label<'a>(&'a self, key: &'a str) -> &'a str {
+        match &self.settings {
+            Settings::Loaded(doc) => shown(doc, key),
+            _ => key,
+        }
+    }
     pub fn needs_restart(&self) -> bool {
+        let Settings::Loaded(doc) = &self.settings else {
+            return false;
+        };
         self.started
-            && matches!(&self.settings, Settings::Loaded(doc) if self.config_revision.as_deref()!=doc["revision"].as_str())
+            && self.config_revision.as_deref() != doc["revision"].as_str()
+            && self
+                .runtime_revision
+                .as_deref()
+                .is_none_or(|r| Some(r) != doc["runtime_revision"].as_str())
     }
     fn check_connection(&mut self) {
         self.connected &= matches!(self.settings, Settings::Loaded(_)) && !self.needs_restart();
@@ -105,6 +124,7 @@ impl Snapshot {
         }
         self.running = Some(running);
         self.connected = connected;
+        self.runtime_revision = v["runtime_revision"].as_str().map(String::from);
         self.config_revision = v["config_revision"].as_str().map(String::from);
         self.started = started == Some(true);
         if running {
@@ -232,6 +252,7 @@ fn reconcile(
         && old.verified
         && old.running == s.running
         && old.config_revision == s.config_revision
+        && old.runtime_revision == s.runtime_revision
         && old.path == s.path
         && old.warning == s.warning
     {
@@ -402,5 +423,31 @@ fn connection_requires_loaded_revision() {
         })).unwrap();
         assert_eq!(s.connected, revision == "opaque");
         assert_eq!(s.needs_restart(), revision != "opaque");
+    }
+}
+
+#[test]
+fn readable_change_needs_no_restart() {
+    let mut s = Snapshot::default();
+    let mut doc =
+        serde_json::from_str::<Value>(include_str!("../../app/tests/fixtures/settings.json"))
+            .unwrap()["read"]
+            .clone();
+    doc["runtime_revision"] = serde_json::json!("same");
+    for token in ["same", "different"] {
+        reconcile(None, None, true, &mut s, |_, args| {
+            Ok(match args {
+                ["daemon", "status"] => serde_json::json!({
+                    "config_path":std::env::current_dir().unwrap(),"config_revision":"old",
+                    "runtime_revision":token,"running":true,"connected":true,"started":true
+                }),
+                ["config", "read"] => doc.clone(),
+                ["status"] => serde_json::json!({"displays":[]}),
+                _ => Value::Null,
+            })
+        })
+        .unwrap();
+        assert_eq!(s.needs_restart(), token != "same");
+        assert_eq!(s.connected, token == "same");
     }
 }

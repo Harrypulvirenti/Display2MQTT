@@ -19,7 +19,7 @@ pub const TIMEOUT: &str = crate::text::TIMEOUT;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Extend,
-    Switch(String),
+    Switch { key: String, label: String },
     Pause,
     Resume,
     Startup(bool),
@@ -31,14 +31,14 @@ impl Action {
     pub fn args(&self) -> Vec<&str> {
         match self {
             Self::Extend => vec!["restore", "--extend"],
-            Self::Switch(name) => vec![
+            Self::Switch { key, .. } => vec![
                 "profiles",
                 "apply",
                 "--confirm",
                 "15",
                 "--progress",
                 "--",
-                name,
+                key,
             ],
             Self::Pause => vec!["daemon", "stop"],
             Self::Resume => vec!["daemon", "restart"],
@@ -46,7 +46,10 @@ impl Action {
         }
     }
     pub fn needs_path(&self) -> bool {
-        matches!(self, Self::Switch(_) | Self::Resume | Self::Startup(true))
+        matches!(
+            self,
+            Self::Switch { .. } | Self::Resume | Self::Startup(true)
+        )
     }
 }
 pub fn problem(code: i32) -> &'static str {
@@ -400,7 +403,11 @@ mod tests {
         assert!(!Action::Extend.checked());
         assert!(Action::Pause.checked());
         assert_eq!(
-            Action::Switch("-Desk".into()).args(),
+            Action::Switch {
+                key: "-Desk".into(),
+                label: "Work".into()
+            }
+            .args(),
             [
                 "profiles",
                 "apply",

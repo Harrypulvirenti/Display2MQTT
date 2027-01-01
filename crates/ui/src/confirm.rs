@@ -255,7 +255,11 @@ mod tests {
         lock.unlock().unwrap();
         let mut asked = false;
         let _ = switch(
-            cmd(&adapter::Action::Switch("dp_only".into()).args()),
+            cmd(&adapter::Action::Switch {
+                key: "dp_only".into(),
+                label: "DisplayPort only".into(),
+            }
+            .args()),
             "dp_only",
             &|| {},
             |ticket| {
@@ -275,7 +279,11 @@ mod tests {
         run(&["profiles", "apply", "current"]);
         for keep in [false, true] {
             let result = switch(
-                cmd(&crate::adapter::Action::Switch("dp_only".into()).args()),
+                cmd(&crate::adapter::Action::Switch {
+                    key: "dp_only".into(),
+                    label: "DisplayPort only".into(),
+                }
+                .args()),
                 "dp_only",
                 &|| {},
                 |ticket| {
