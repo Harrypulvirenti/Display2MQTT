@@ -427,8 +427,8 @@ the sender or the operating system. The response contains only status and the de
 ```
 
 The password belongs to this Windows user and device ID on this PC. When adding a broker,
-changing its address, port, encryption, user name or device ID, or removing a password, send
-`"clear_password":true` at the top level of `config write`. The default is false.
+changing its address, port, encryption, user name or device ID, or removing a password, set
+the top-level `clear_password` field of `config write` to `true`. The default is false.
 After validation and staging, the command clears passwords for the current and proposed device IDs
 before replacing the file. It also clears the password if the file is unchanged.
 A crash or power loss between clearing and replacement can leave the old settings without a password.

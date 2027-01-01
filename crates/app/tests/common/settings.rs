@@ -1062,10 +1062,10 @@ fn guarded_no_file_change() {
     assert!(!dir.join("test-password-pc").exists());
     assert!(dir.join("test-password-next").exists());
 }
-fn preflight(field: &str, value: Value, code: &str) {
+fn preflight(edit: impl FnOnce(&mut Value), code: &str) {
     let (c, mut req, dir) = guarded();
     let old = c.text();
-    *req.pointer_mut(field).unwrap() = value;
+    edit(&mut req);
     assert_eq!(
         guarded_write(&c, &req, "fail-password-read", 3)["code"],
         code
@@ -1075,19 +1075,21 @@ fn preflight(field: &str, value: Value, code: &str) {
 }
 #[test]
 fn guarded_stale() {
-    preflight("/revision", json!("old"), "config_changed")
+    preflight(|req| req["revision"] = json!("old"), "config_changed")
 }
 #[test]
 fn guarded_confirmation() {
     preflight(
-        "/settings/profiles/Zoo/unattended",
-        json!(false),
+        |req| req["settings"]["profiles"]["Zoo"]["unattended"] = json!(false),
         "profile_mqtt_enabled",
     )
 }
 #[test]
 fn guarded_invalid() {
-    preflight("/settings/mqtt/device_id", json!("!"), "invalid_settings")
+    preflight(
+        |req| req["settings"]["mqtt"]["device_id"] = json!("!"),
+        "invalid_settings",
+    )
 }
 #[test]
 fn guarded_legacy_set_respects_reservation() {
