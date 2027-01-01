@@ -162,9 +162,13 @@ impl Report {
         }
     }
     pub fn failure(e: Problem) -> Self {
+        let mut report = Self::default();
+        if e.1 == crate::password::BUSY {
+            report.data["code"] = json!("password_busy");
+        }
         Self {
             problem: Some(e),
-            ..Self::default()
+            ..report
         }
     }
     pub fn line(&mut self, s: impl AsRef<str>) {

@@ -438,7 +438,7 @@ pub(super) fn write_json(path: &Path, data: &Value) -> io::Result<()> {
     result
 }
 
-pub(super) fn lock_file(dir: &Path, name: &str) -> io::Result<File> {
+pub(crate) fn lock_file(dir: &Path, name: &str) -> io::Result<File> {
     let path = dir.join(name);
     direct(&path)?;
     private().create(true).truncate(false).open(path)

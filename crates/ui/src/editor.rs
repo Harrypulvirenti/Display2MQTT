@@ -28,9 +28,6 @@ enum Password {
 #[derive(PartialEq, Eq)]
 enum Step {
     Editing,
-    Clear,
-    ClearDestination,
-    Publish,
     Store,
 }
 pub struct Editor {
@@ -47,7 +44,6 @@ pub struct Editor {
     pub conflict: bool,
     step: Step,
     permissions_edited: bool,
-    approved: bool,
     confirm: bool,
     pub message: &'static str,
     pub dirty: bool,
@@ -140,7 +136,6 @@ impl Editor {
             conflict: false,
             step: Step::Editing,
             permissions_edited: false,
-            approved: false,
             confirm: false,
             message: "",
             dirty: false,
@@ -163,25 +158,11 @@ impl Editor {
         self.failed(reason);
     }
     pub fn failed(&mut self, reason: &'static str) {
-        self.conflict = reason == CONFLICT;
+        self.conflict = matches!(reason, CONFLICT | CAPTURE_RELOAD | RESTORE_FAILED);
         self.message = if self.conflict {
-            if (self.step == Step::ClearDestination && !self.first)
-                || (matches!(self.step, Step::Publish | Step::Store) && self.identity_changed())
-            {
-                CLEARED_CONFLICT
-            } else {
-                CONFLICT
-            }
-        } else if self.step == Step::ClearDestination {
-            if self.first {
-                CLEAR_RETRY
-            } else {
-                DESTINATION_RETRY
-            }
-        } else if self.step == Step::Publish {
-            CLEARED_RETRY
-        } else if self.step == Step::Clear {
-            CLEAR_RETRY
+            reason
+        } else if self.step == Step::Store && reason == PASSWORD_BUSY {
+            PASSWORD_BUSY_RETRY
         } else if self.step == Step::Store {
             PASSWORD_RETRY
         } else if self.retry_start {
@@ -213,11 +194,8 @@ impl Editor {
             self.doc["password_stored"].as_bool()
         };
         let password = match self.password {
-            _ if self.step == Step::Publish
-                || (self.step == Step::Store && self.identity_changed()) =>
-            {
-                NOT_STORED
-            }
+            _ if self.message == RESTORE_FAILED => STORAGE_UNKNOWN,
+            _ if self.step == Step::Store && self.identity_changed() => NOT_STORED,
             _ if self.retry_start && self.password == Password::Replace => STORED,
             _ if self.retry_start && self.password == Password::Remove => NOT_STORED,
             Password::Remove => REMOVE_ON_SAVE,
@@ -487,51 +465,35 @@ impl Editor {
         ["device_id", "host", "username"]
             .iter()
             .any(|k| m[*k] != previous[*k])
+            || self.tls() != (previous["tls"] == true)
             || self.port.parse::<u64>().ok() != previous["port"].as_u64()
     }
     fn credential(
         &mut self,
         call: &mut impl FnMut(&[&str], Input) -> Response<Value>,
     ) -> Response<()> {
-        let set = self.step == Step::Store;
-        let m = if self.step != Step::Clear {
-            &self.doc["settings"]["mqtt"]
-        } else {
-            &self.doc["effective_mqtt"]
-        };
-        let device = m["device_id"].as_str().ok_or(INVALID)?;
+        let device = self.doc["settings"]["mqtt"]["device_id"]
+            .as_str()
+            .ok_or(INVALID)?;
         let revision = self.revision().as_str().ok_or(INVALID)?;
         let mut b = Zeroizing::new(Vec::with_capacity(self.secret.len() + 1));
-        if set {
-            b.extend_from_slice(&self.secret);
-            b.push(b'\n')
-        }
+        b.extend_from_slice(&self.secret);
+        b.push(b'\n');
         let option = format!("--device-id={device}");
-        let mut args = vec![
-            "config",
-            if set {
-                "set-password"
-            } else {
-                "clear-password"
-            },
-            &option,
-        ];
-        // The destination ID is not in the file yet. The CLI only accepts
-        // its explicit ID without a revision until the write succeeds.
-        if self.step != Step::ClearDestination {
-            args.extend(["--revision", revision]);
-        }
-        let reply = call(&args, b)?;
+        let reply = call(
+            &["config", "set-password", &option, "--revision", revision],
+            b,
+        )?;
         if reply.get("code").is_some() {
             return self.reply(reply).map(|_| ());
         }
         if reply["device_id"] != device
-            || reply["password_stored"] != set
+            || reply["password_stored"] != true
             || reply["restart_required"] != true
         {
             return Err(INVALID);
         }
-        self.doc["password_stored"] = json!(set);
+        self.doc["password_stored"] = json!(true);
         self.restart = true;
         Ok(())
     }
@@ -549,7 +511,6 @@ impl Editor {
         {
             return Err(DEVICE_HELP);
         }
-        let previous = &self.doc["effective_mqtt"];
         if self.password == Password::Replace {
             if !m["username"].is_string() {
                 return Err(CHECK_USER);
@@ -558,9 +519,7 @@ impl Editor {
                 return Err(PASSWORD_REQUIRED);
             }
         } else if m["username"].is_string()
-            && (self.password == Password::Remove
-                || self.identity_changed()
-                || self.tls() != (previous["tls"] == true))
+            && (self.password == Password::Remove || self.identity_changed())
         {
             return Err(PASSWORD_REQUIRED);
         }
@@ -579,11 +538,16 @@ impl Editor {
                 self.confirm = true;
                 CONFIRM_CHANGE
             }
+            "config_io" if v["reason"] == "replace_refused" => REPLACE_REFUSED,
             "config_io" => CONFIG_IO,
+            "password_clear_failed" => CLEAR_RETRY,
+            "password_busy" => PASSWORD_BUSY,
+            "password_restore_failed" => RESTORE_FAILED,
             "profile_exists" => NAME_TAKEN,
             "invalid_password" => PASSWORD_BAD,
             "password_missing" | "password_unavailable" => PASSWORD_REQUIRED,
             "invalid_settings" => match v["reason"].as_str() {
+                Some("too_many_approved_profiles") => PROFILE_LIMIT,
                 Some("invalid_device_id") => DEVICE_HELP,
                 Some("invalid_profile_name") => CHECK_NAME,
                 Some("invalid_host") => CHECK_HOST,
@@ -667,34 +631,13 @@ impl Editor {
             return Err(CONFIRM_CHANGE);
         }
         if self.step == Step::Editing {
-            self.approved = self.confirm;
-            self.confirm = false;
-            if clear {
-                self.step = if self.first {
-                    Step::ClearDestination
-                } else {
-                    Step::Clear
-                }
-            }
-        }
-        if self.step == Step::Clear {
-            self.credential(&mut call)?;
-            self.step = if self.doc["effective_mqtt"]["device_id"]
-                != self.doc["settings"]["mqtt"]["device_id"]
-            {
-                Step::ClearDestination
-            } else {
-                Step::Publish
-            };
-        }
-        if self.step == Step::ClearDestination {
-            self.credential(&mut call)?;
-            self.step = Step::Publish;
-        }
-        if self.step != Step::Store {
             let mut request = json!({"schema_version":1,"revision":self.doc["revision"]});
-            if self.approved {
+            if self.confirm {
                 request["confirm_mqtt_change"] = json!(true);
+                self.confirm = false;
+            }
+            if clear {
+                request["clear_password"] = json!(true);
             }
             if !home && self.mode != "init" && self.name.trim().is_empty() {
                 return Err(CHECK_NAME);
@@ -729,12 +672,23 @@ impl Editor {
             if !v["revision"].is_string() {
                 return Err(INVALID);
             }
-            self.doc["revision"] = v["revision"].clone();
-            let changed = v["restart_required"].as_bool().ok_or(INVALID)?;
-            self.restart |= changed;
-            if home && v["changed"].as_bool() != Some(changed) {
-                return Err(INVALID);
+            let restart = v["restart_required"].as_bool().ok_or(INVALID)?;
+            if home {
+                let changed = v["changed"].as_bool().ok_or(INVALID)?;
+                // Earlier replies only reported a file change.
+                let removed = match v.get("password_cleared") {
+                    Some(value) => value.as_bool().ok_or(INVALID)?,
+                    None => false,
+                };
+                if restart != (changed || removed) {
+                    return Err(INVALID);
+                }
+                if clear || removed {
+                    self.doc["password_stored"] = json!(false);
+                }
             }
+            self.doc["revision"] = v["revision"].clone();
+            self.restart |= restart || (clear && v.get("password_cleared").is_none());
             self.step = if home && self.password == Password::Replace {
                 Step::Store
             } else {
@@ -917,25 +871,13 @@ mod tests {
         let _ = e.run("test", |_, _| Ok(ok()));
         let result = e.run("save", |args, b| {
             calls += 1;
-            if calls == 2 {
-                let v: Value = serde_json::from_slice(&b).unwrap();
-                assert!(v["settings"]["mqtt"].get("username").is_none());
-                return Ok(saved());
-            }
-            assert_eq!(
-                args,
-                [
-                    "config",
-                    "clear-password",
-                    "--device-id=pc",
-                    "--revision",
-                    "opaque"
-                ]
-            );
-            assert!(b.is_empty());
-            Ok(json!({"password_stored":false,"device_id":"pc","restart_required":true}))
+            assert_eq!(args, ["config", "write"]);
+            let v: Value = serde_json::from_slice(&b).unwrap();
+            assert!(v["settings"]["mqtt"].get("username").is_none());
+            assert_eq!(v["clear_password"], true);
+            Ok(json!({"revision":"opaque","changed":false,"restart_required":true,"password_cleared":true}))
         });
-        assert_eq!((result, calls), (Ok(true), 2));
+        assert_eq!((result, calls), (Ok(true), 1));
     }
 
     #[test]
@@ -968,164 +910,103 @@ mod tests {
         }
     }
     #[test]
-    fn clear_before_publish_and_retry_after_each_failure() {
-        let mut e = form();
-        e.doc["password_stored"] = json!(true);
-        e.edit("host", "new.example");
-        e.edit("replace", "");
-        e.edit("key", "fixture");
-        assert_eq!(e.run("test", |_, _| Ok(ok())), Ok(false));
-        let mut sequence = Vec::new();
-        let mut call = |args: &[&str], input: Input| {
-            sequence.push(args[1].to_owned());
-            match sequence.len() {
-                1 => {
-                    assert_eq!(
-                        args,
-                        [
-                            "config",
-                            "clear-password",
-                            "--device-id=pc",
-                            "--revision",
-                            "opaque"
-                        ]
-                    );
-                    assert!(input.is_empty());
-                    Ok(json!({"device_id":"pc","password_stored":false,"restart_required":true}))
-                }
-                2 => Err(INVALID),
-                3 => Ok(saved()),
-                4 => Err(INVALID),
-                5 => {
-                    assert_eq!(
-                        args,
-                        [
-                            "config",
-                            "set-password",
-                            "--device-id=pc",
-                            "--revision",
-                            "new"
-                        ]
-                    );
-                    Ok(json!({"device_id":"pc","password_stored":true,"restart_required":true}))
-                }
-                _ => panic!(),
-            }
-        };
-        for action in ["save", "retry"] {
-            let reason = e.run(action, &mut call).unwrap_err();
-            e.failed(reason);
-            assert!(e.message.contains("No password"));
-        }
-        assert_eq!(e.run("retry", &mut call), Ok(true));
-        assert_eq!(
-            sequence,
-            [
-                "clear-password",
-                "write",
-                "write",
-                "set-password",
-                "set-password"
-            ]
-        );
-    }
-
-    #[test]
-    fn rename_clears_both_credentials_before_write_and_retries_only_the_new_id() {
-        let mut e = form();
-        e.edit("device", "--help");
-        e.edit("replace", "");
-        e.edit("key", "fixture");
-        assert_eq!(e.run("test", |_, _| Ok(ok())), Ok(false));
-        let mut calls = 0;
-        let mut call = |args: &[&str], input: Input| {
-            calls += 1;
-            match calls {
-                1 => {
-                    assert_eq!(
-                        args,
-                        [
-                            "config",
-                            "clear-password",
-                            "--device-id=pc",
-                            "--revision",
-                            "opaque"
-                        ]
-                    );
-                    Ok(json!({"device_id":"pc","password_stored":false,"restart_required":true}))
-                }
-                2 | 3 => {
-                    assert_eq!(args, ["config", "clear-password", "--device-id=--help"]);
-                    assert!(input.is_empty());
-                    if calls == 2 {
-                        return Err(INVALID);
-                    }
-                    Ok(
-                        json!({"device_id":"--help","password_stored":false,"restart_required":true}),
-                    )
-                }
-                4 => {
+    fn guarded_write_retries_only_set_password() {
+        for (field, value, device) in [
+            ("host", "new.example", "pc"),
+            ("device", "--help", "--help"),
+            ("user", "other", "pc"),
+        ] {
+            let mut e = form();
+            e.edit(field, value);
+            e.edit("replace", "");
+            e.edit("key", "synthetic-marker");
+            e.run("test", |_, _| Ok(ok())).unwrap();
+            let mut calls = 0;
+            let mut call = |args: &[&str], input: Input| {
+                calls += 1;
+                assert!(!format!("{args:?}").contains("synthetic-marker"));
+                if calls == 1 {
                     assert_eq!(args, ["config", "write"]);
-                    Ok(saved())
+                    let request: Value = serde_json::from_slice(&input).unwrap();
+                    assert_eq!(request["clear_password"], true);
+                    assert!(!format!("{request:?}").contains("synthetic-marker"));
+                    return Ok(saved());
                 }
-                5 => {
-                    assert_eq!(
-                        args,
-                        [
-                            "config",
-                            "set-password",
-                            "--device-id=--help",
-                            "--revision",
-                            "new"
-                        ]
-                    );
-                    Ok(json!({"device_id":"--help","password_stored":true,"restart_required":true}))
+                assert_eq!(
+                    args,
+                    [
+                        "config",
+                        "set-password",
+                        &format!("--device-id={device}"),
+                        "--revision",
+                        "new"
+                    ]
+                );
+                assert!(input.as_slice() == b"synthetic-marker\n");
+                if calls == 2 {
+                    return Err(INVALID);
                 }
-                _ => panic!(),
-            }
-        };
-        let err = e.run("save", &mut call).unwrap_err();
-        e.failed(err);
-        assert!(e.message.contains("removed"));
-        assert_eq!(e.run("retry", &mut call), Ok(true));
-        assert_eq!(calls, 5);
+                Ok(json!({"device_id":device,"password_stored":true,"restart_required":true}))
+            };
+            let reason = e.run("save", &mut call).unwrap_err();
+            e.failed(reason);
+            assert_eq!(e.message, PASSWORD_RETRY);
+            assert_eq!(e.run("retry", &mut call), Ok(true));
+            assert_eq!(calls, 3);
+            assert!(e.secret.is_empty());
+        }
     }
-
     #[test]
-    fn first_broker_clears_destination_before_publish() {
+    fn guarded_first_broker_clear_failure() {
         let mut e = form();
         e.first = true;
         e.doc["settings"]["profiles"]["Zoo"]["unattended"] = json!(false);
         e.doc["effective_mqtt"] = Value::Null;
         e.edit("user", "");
         e.run("test", |_, _| Ok(ok())).unwrap();
-        let mut calls = 0;
-        let mut call = |args: &[&str], _: Input| {
-            calls += 1;
-            match calls {
-                1 | 2 => {
-                    assert_eq!(args, ["config", "clear-password", "--device-id=pc"]);
-                    if calls == 1 {
-                        return Err(INVALID);
-                    }
-                    Ok(json!({"device_id":"pc","password_stored":false,"restart_required":true}))
-                }
-                3 => {
-                    assert_eq!(args, ["config", "write"]);
-                    Ok(saved())
-                }
-                _ => panic!(),
-            }
-        };
-        let reason = e.run("save", &mut call).unwrap_err();
-        e.failed(reason);
+        let err = e
+            .run("save", |args, input| {
+                assert_eq!(args, ["config", "write"]);
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&input).unwrap()["clear_password"],
+                    true
+                );
+                Ok(json!({"code":"password_clear_failed"}))
+            })
+            .unwrap_err();
+        e.failed(err);
         assert_eq!(e.message, CLEAR_RETRY);
-        // A revision check can refuse a retry before any credential was removed.
-        e.failed(CONFLICT);
-        assert_eq!(e.message, CONFLICT);
-        e.failed(reason);
-        assert_eq!(e.run("retry", &mut call), Ok(true));
-        assert_eq!(calls, 3);
+        assert_eq!(e.run("save", |_, _| Ok(saved())), Ok(true));
+    }
+    #[test]
+    fn password_busy_explains_wait_and_retry() {
+        let mut e = form();
+        let err = e.reply(json!({"code":"password_busy"})).unwrap_err();
+        e.failed(err);
+        assert!(e.message.contains("password") && e.message.contains("Wait"));
+    }
+    #[test]
+    fn guarded_restore_advice() {
+        let mut e = form();
+        let err = e
+            .reply(json!({"code":"password_restore_failed"}))
+            .unwrap_err();
+        e.failed(err);
+        assert!(e.message.contains("Settings unchanged") && e.message.contains("again"));
+    }
+    #[test]
+    fn refused_file_advice() {
+        let err = form()
+            .reply(json!({"code":"config_io","reason":"replace_refused"}))
+            .unwrap_err();
+        assert!(err.contains("Close any program using it"));
+    }
+    #[test]
+    fn refused_profile_advice() {
+        let err = form()
+            .reply(json!({"code":"invalid_settings","reason":"too_many_approved_profiles"}))
+            .unwrap_err();
+        assert!(err.contains("at most 128 profiles for MQTT"));
     }
 
     #[test]

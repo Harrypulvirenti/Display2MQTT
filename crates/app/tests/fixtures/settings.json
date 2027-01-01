@@ -70,6 +70,7 @@
     "exit_code": 0,
     "revision": "opaque",
     "changed": true,
+    "password_cleared": false,
     "restart_required": true,
     "warnings": []
   },
@@ -181,6 +182,7 @@
     "exit_code": 0,
     "revision": "opaque",
     "changed": false,
+    "password_cleared": false,
     "restart_required": false,
     "warnings": []
   },

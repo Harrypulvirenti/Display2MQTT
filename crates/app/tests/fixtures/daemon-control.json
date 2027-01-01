@@ -13,7 +13,7 @@
   "restarted": {"schema_version":1,"exit_code":0,"running":true,"restarted":true,"config_path":"C:\\Example\\config.toml"},
   "stop": {"schema_version":1,"exit_code":0,"running":false},
   "progress": {"schema_version":1,"event":"confirmation_required","profile":"Desk","remaining_ms":14320},
-  "unverified": {"schema_version":1,"exit_code":0,"changed":true,"revision":"opaque","restart_required":true,"warnings":["Settings saved. Could not verify the file permissions. Check them before sharing the file."]},
+  "unverified": {"schema_version":1,"exit_code":0,"changed":true,"password_cleared":false,"revision":"opaque","restart_required":true,"warnings":["Settings saved. Could not verify the file permissions. Check them before sharing the file."]},
   "invalid_input": {"schema_version":1,"exit_code":3,"code":"invalid_input","error":"Invalid broker test input."},
   "invalid_settings": {"schema_version":1,"exit_code":3,"code":"invalid_settings","error":"Invalid configuration. Run config validate.","field":"mqtt.port","reason":"invalid_port"},
   "invalid_password": {"schema_version":1,"exit_code":3,"code":"invalid_password","error":"Invalid password input."},

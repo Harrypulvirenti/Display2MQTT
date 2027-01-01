@@ -43,10 +43,13 @@ fn changed() -> Failure {
     fail("config_changed", CHANGED)
 }
 fn storage(e: Problem) -> Failure {
-    if e.1 == CHANGED {
-        changed()
-    } else {
-        Failure("config_io", e, json!({}))
+    match e.1.as_str() {
+        CHANGED => changed(),
+        super::REFUSED => Failure("config_io", e, json!({"reason":"replace_refused"})),
+        crate::password::BUSY => Failure("password_busy", e, json!({})),
+        crate::password::CLEAR_FAILED => Failure("password_clear_failed", e, json!({})),
+        crate::password::RESTORE_FAILED => Failure("password_restore_failed", e, json!({})),
+        _ => Failure("config_io", e, json!({})),
     }
 }
 impl Failure {
@@ -287,6 +290,7 @@ fn request(write: bool) -> Result<Value> {
     let req: Value = serde_json::from_slice(&bytes).map_err(|_| input_error())?;
     if duplicate_keys(&bytes, &req)
         || req["schema_version"] != 1
+        || req.get("clear_password").is_some_and(|v| !v.is_boolean())
         || req.get("exit_code").is_some_and(|v| v != 0)
         || !matches!(req.get("revision"), Some(Value::Null | Value::String(_)))
         || req
@@ -299,7 +303,7 @@ fn request(write: bool) -> Result<Value> {
             ) && !(write
                 && matches!(
                     k.as_str(),
-                    "settings" | "display_order" | "profile_order" | "exit_code"
+                    "settings" | "display_order" | "profile_order" | "exit_code" | "clear_password"
                 ))
         })
     {
@@ -477,28 +481,53 @@ fn save(path: &Path, edit: Edit) -> Result<Report> {
     if removed {
         warnings.push("Review comments on removed entries.");
     }
-    if changed
-        && !publish(
+    let mut clear = Vec::new();
+    let new_connection = after.mqtt.as_ref().is_some_and(|new| {
+        before.mqtt.as_ref().is_none_or(|old| {
+            old.host != new.host
+                || old.port != new.port
+                || old.tls != new.tls
+                || old.username != new.username
+                || old.device_id != new.device_id
+        })
+    });
+    if new_connection || req["clear_password"] == true {
+        for mqtt in before.mqtt.iter().chain(&after.mqtt) {
+            let id = mqtt.device_id.as_str();
+            if !clear.contains(&id) {
+                clear.push(id);
+            }
+        }
+    }
+    let mut password_cleared = false;
+    if changed || !clear.is_empty() {
+        let published = publish(
             path,
             original.as_deref(),
             meta.as_ref(),
             text.as_bytes(),
             true,
+            &clear,
         )
-        .map_err(storage)?
-    {
-        crate::output::diagnostic(super::UNVERIFIED);
-        warnings.push(super::UNVERIFIED);
+        .map_err(storage)?;
+        password_cleared = published.password_cleared;
+        if !published.verified {
+            crate::output::diagnostic(super::UNVERIFIED);
+            warnings.push(super::UNVERIFIED);
+        }
     }
     if matches!(edit, Edit::Write) {
         answer["changed"] = json!(changed);
+        answer["password_cleared"] = json!(password_cleared);
     }
     answer["revision"] = json!(revision(&text));
-    answer["restart_required"] = json!(changed);
+    answer["restart_required"] = json!(changed || password_cleared);
     answer["warnings"] = json!(warnings);
     Ok(Report::new(
         if changed {
             "Configuration saved. Restart the daemon if running."
+        } else if password_cleared {
+            "Password cleared. Restart the daemon if running."
         } else {
             "Configuration unchanged."
         },

@@ -219,14 +219,18 @@ pub const REMOVE_HELP: &str = "Removing the password also clears the user name."
 
 pub const OPTIONAL: &str = "Optional";
 
+pub const PASSWORD_BUSY: &str =
+    "Another program is changing a saved password. Wait a few seconds and try again.";
+pub const PASSWORD_BUSY_RETRY: &str =
+    "Settings saved. The password store is busy. Wait a few seconds and try again.";
 pub const CLEAR_RETRY: &str = "Couldn’t remove the saved password. Settings unchanged. Try again.";
-pub const CLEARED_RETRY: &str = "No password is stored. Couldn’t save settings. Try again.";
-pub const CLEARED_CONFLICT: &str =
-    "Old password removed. Settings changed elsewhere. Reload to continue.";
-
+pub const RESTORE_FAILED: &str =
+    "Settings unchanged. Couldn’t restore a password. Reload and enter it again.";
+pub const CAPTURE_RELOAD: &str = "Layout saved. Couldn’t read settings. Reload, then restart background control if it’s running.";
+pub const REPLACE_REFUSED: &str = "Settings not saved. Windows refused to replace the file. Close any program using it, check your permissions and try again.";
+pub const PROFILE_LIMIT: &str =
+    "Approve at most 128 profiles for MQTT. Set unattended = false on the others.";
 pub const MISSING_PASSWORD: &str = "No password is stored. Enter it again to connect.";
-pub const DESTINATION_RETRY: &str =
-    "Old password removed. Couldn’t clear the new device’s password. Try again.";
 
 pub const PASTE_UNAVAILABLE: &str = "Couldn’t paste. Copy the password and try again.";
 pub const SINGLE_LINE: &str = "Paste a password without line breaks.";
