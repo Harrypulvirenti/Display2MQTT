@@ -9,7 +9,7 @@ pub fn action(s: &Snapshot, id: &str, name: &str) -> Option<Action> {
     match id {
         "extend" => Some(Action::Extend),
         "profile" if s.profiles.iter().any(|p| p == name) => Some(Action::Switch {
-            key: name.into(),
+            profile: name.into(),
             label: s.label(name).into(),
         }),
         "pause" if s.running == Some(true) => Some(Action::Pause),

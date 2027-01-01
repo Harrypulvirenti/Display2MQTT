@@ -256,7 +256,7 @@ mod tests {
         let mut asked = false;
         let _ = switch(
             cmd(&adapter::Action::Switch {
-                key: "dp_only".into(),
+                profile: "dp_only".into(),
                 label: "DisplayPort only".into(),
             }
             .args()),
@@ -280,7 +280,7 @@ mod tests {
         for keep in [false, true] {
             let result = switch(
                 cmd(&crate::adapter::Action::Switch {
-                    key: "dp_only".into(),
+                    profile: "dp_only".into(),
                     label: "DisplayPort only".into(),
                 }
                 .args()),

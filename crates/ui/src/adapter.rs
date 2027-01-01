@@ -19,7 +19,7 @@ pub const TIMEOUT: &str = crate::text::TIMEOUT;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Extend,
-    Switch { key: String, label: String },
+    Switch { profile: String, label: String },
     Pause,
     Resume,
     Startup(bool),
@@ -31,14 +31,14 @@ impl Action {
     pub fn args(&self) -> Vec<&str> {
         match self {
             Self::Extend => vec!["restore", "--extend"],
-            Self::Switch { key, .. } => vec![
+            Self::Switch { profile, .. } => vec![
                 "profiles",
                 "apply",
                 "--confirm",
                 "15",
                 "--progress",
                 "--",
-                key,
+                profile,
             ],
             Self::Pause => vec!["daemon", "stop"],
             Self::Resume => vec!["daemon", "restart"],
@@ -404,7 +404,7 @@ mod tests {
         assert!(Action::Pause.checked());
         assert_eq!(
             Action::Switch {
-                key: "-Desk".into(),
+                profile: "-Desk".into(),
                 label: "Work".into()
             }
             .args(),
