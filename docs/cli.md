@@ -431,7 +431,8 @@ the sender or the operating system. The response contains only status and the de
 {"schema_version":1,"exit_code":0,"device_id":"desktop","password_stored":true,"restart_required":true}
 ```
 
-The password belongs to this Windows user and device ID on this PC. After validation and staging,
+Windows stores passwords per device ID for this user on this PC, so settings files for different
+brokers need different device IDs. After validation and staging,
 `config write` clears passwords for the current and proposed device IDs before publishing a new
 MQTT connection or changing its effective host, port, encryption, user name or device ID.
 Setting `clear_password` to false cannot override this. Discovery, topic prefix and profile
@@ -445,10 +446,11 @@ On `password_busy` (exit 9), wait and retry the unfinished command. The operatin
 the lock when the process exits.
 
 If clearing fails (`password_clear_failed`) or replacement is refused (`config_io` with
-`reason` set to `replace_refused` for Windows file contention), the command restores cleared
-entries while it still holds the writer reservation. On `password_restore_failed`, the file
-is unchanged but a password must be entered again. If the file's state is uncertain, check it
-before proceeding. The command never restores credentials to an unconfirmed destination.
+`reason` set to `replace_refused` for Windows file contention), the command restores usable
+passwords while it still holds the writer reservation. Empty or oversized entries are discarded.
+On `password_restore_failed`, the file is unchanged but a password must be entered again.
+If the file's state is uncertain, check it before proceeding.
+The command never restores credentials to an unconfirmed destination.
 
 After success, set any replacement password with the returned revision and new device ID.
 If storage fails, retry only `set-password`. Restart after removing a password even if the

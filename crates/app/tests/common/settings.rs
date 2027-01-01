@@ -1236,3 +1236,64 @@ fn shared_store_unrelated_changes_never_read_password() {
     originals(&dir);
     assert_eq!(reply["password_cleared"], false);
 }
+
+#[test]
+fn guarded_empty_current_does_not_block_a_broker_change() {
+    let (c, req, dir) = guarded();
+    let current = dir.join("test-password-pc");
+    fs::write(&current, []).unwrap();
+    let reply = guarded_write(&c, &req, "", 0);
+    assert_eq!(reply["password_cleared"], true);
+    assert!(!current.exists());
+    assert!(c.text().contains("new.example"));
+}
+
+#[test]
+fn guarded_oversized_destination_does_not_block_an_id_change() {
+    let (c, mut req, dir) = guarded();
+    req["settings"]["mqtt"]["device_id"] = json!("next");
+    let next = dir.join("test-password-next");
+    fs::write(&next, [b'x'; 2561]).unwrap();
+    let reply = guarded_write(&c, &req, "", 0);
+    assert_eq!(reply["password_cleared"], true);
+    assert!(!next.exists() && !dir.join("test-password-pc").exists());
+}
+
+#[test]
+fn guarded_refusal_restores_only_the_usable_entry() {
+    let (c, mut req, dir) = guarded();
+    req["settings"]["mqtt"]["device_id"] = json!("next");
+    let old = c.text();
+    let current = dir.join("test-password-pc");
+    let next = dir.join("test-password-next");
+    for (bad, good, size) in [(&current, &next, 2561), (&next, &current, 0)] {
+        fs::write(bad, vec![b'x'; size]).unwrap();
+        fs::write(good, b" synthetic-marker ").unwrap();
+        let reply = guarded_write(&c, &req, "refuse-replace", 3);
+        assert_eq!(reply["reason"], "replace_refused");
+        assert_eq!(c.text(), old);
+        assert!(!bad.exists());
+        assert!(fs::read(good).unwrap() == b" synthetic-marker ");
+    }
+}
+
+#[test]
+fn guarded_read_error_blocks_clearing_until_the_store_is_readable() {
+    let (c, mut req, dir) = guarded();
+    req["settings"]["mqtt"]["device_id"] = json!("next");
+    let old = c.text();
+    let current = dir.join("test-password-pc");
+    let next = dir.join("test-password-next");
+    fs::write(&current, []).unwrap();
+    let saved = dir.join("saved-entry");
+    fs::rename(&next, &saved).unwrap();
+    fs::create_dir(&next).unwrap();
+    assert_eq!(guarded_write(&c, &req, "", 3)["code"], "password_clear_failed");
+    assert_eq!(c.text(), old);
+    assert!(current.is_file() && next.is_dir());
+    assert!(!c.config().with_extension("toml.bak").exists());
+    fs::rename(&next, dir.join("unreadable")).unwrap();
+    fs::rename(saved, &next).unwrap();
+    assert_eq!(guarded_write(&c, &req, "", 0)["password_cleared"], true);
+    assert!(!current.exists() && !next.exists());
+}

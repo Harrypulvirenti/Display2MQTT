@@ -1007,8 +1007,6 @@ fn publish(
         file.write_all(bytes).map_err(io_problem)?;
         file.sync_all().map_err(io_problem)?;
         drop(file);
-        // Wait before rotating backups. A busy store must leave those alone too.
-        cleared = crate::password::Cleared::reserve(clear)?;
         if let Some(old) = original {
             let current = check_destination(path)?;
             let changed = || error(3, CHANGED);
@@ -1018,6 +1016,8 @@ fn publish(
             {
                 return Err(changed());
             }
+            // A busy or unreadable password store must leave backups untouched.
+            cleared = crate::password::Cleared::reserve(clear)?;
             if old.as_bytes() == bytes && !clear.is_empty() {
                 cleared.clear()?;
                 return Ok(true);
@@ -1083,6 +1083,7 @@ fn publish(
             }
         } else {
             // Link only the new staged contents, never the old config.
+            cleared = crate::password::Cleared::reserve(clear)?;
             cleared.clear()?;
             if let Err(e) = fs::hard_link(&tmp, path) {
                 if matches!(path.try_exists(), Ok(false)) {

@@ -265,13 +265,13 @@ pub const CLEAR_FAILED: &str = "Settings unchanged. Cannot read or clear the sav
 pub const RESTORE_FAILED: &str =
     "Settings unchanged. Could not restore a saved password. Enter it again.";
 
-// Keep only the entries that actually existed. Never serialize or format their contents.
+// An unusable entry still needs clearing, but has no bytes to restore.
+type Backup = Option<Zeroizing<Vec<u8>>>;
 #[derive(Default)]
 pub struct Cleared<'a> {
-    ids: &'a [&'a str],
     dir: PathBuf,
     _lock: Option<File>,
-    entries: Vec<(&'a str, Zeroizing<Vec<u8>>)>,
+    entries: Vec<(&'a str, Backup)>,
 }
 
 impl std::fmt::Debug for Cleared<'_> {
@@ -283,10 +283,9 @@ impl std::fmt::Debug for Cleared<'_> {
 #[test]
 fn cleared_debug_omits_password_bytes() {
     let saved = Cleared {
-        ids: &["pc"],
         _lock: None,
         dir: Default::default(),
-        entries: vec![("pc", Zeroizing::new(b"synthetic-marker".to_vec()))],
+        entries: vec![("pc", Some(Zeroizing::new(b"synthetic-marker".to_vec())))],
     };
     assert!(format!("{saved:?}") == "Cleared([redacted])");
 }
@@ -296,36 +295,43 @@ impl<'a> Cleared<'a> {
         !self.entries.is_empty()
     }
 
-    pub fn reserve(ids: &'a [&'a str]) -> Result<Self, Problem> {
+    pub fn reserve(ids: &[&'a str]) -> Result<Self, Problem> {
         if ids.is_empty() {
             return Ok(Self::default());
         }
         let (dir, guard) = lock()?;
+        let mut entries = Vec::new();
+        for &id in ids {
+            let mut bytes = Zeroizing::new(vec![0; MAX + 1]);
+            let backup = match store::read(&dir, id, &mut bytes) {
+                Ok(None) => continue,
+                Ok(Some(n @ 1..=MAX)) => {
+                    bytes.truncate(n);
+                    Some(bytes)
+                }
+                Ok(Some(_)) => None,
+                // The Windows wrapper reports invalid blob sizes itself.
+                // Preserve genuine OS errors even if their kind is InvalidData.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData && e.raw_os_error().is_none() => {
+                    None
+                }
+                Err(_) => return Err(error(3, CLEAR_FAILED)),
+            };
+            entries.push((id, backup));
+        }
         Ok(Self {
-            ids,
             dir,
             _lock: Some(guard),
-            entries: Vec::new(),
+            entries,
         })
     }
 
     pub fn clear(&mut self) -> Result<(), Problem> {
-        let failed = || error(3, CLEAR_FAILED);
-        for &id in self.ids {
-            let mut bytes = Zeroizing::new(vec![0; MAX + 1]);
-            if let Some(n) = store::read(&self.dir, id, &mut bytes).map_err(|_| failed())? {
-                if !(1..=MAX).contains(&n) {
-                    return Err(failed());
-                }
-                bytes.truncate(n);
-                self.entries.push((id, bytes));
-            }
-        }
         for (index, (id, _)) in self.entries.iter().enumerate() {
             if store::clear(&self.dir, id).is_err() {
                 self.entries.truncate(index);
                 self.restore()?;
-                return Err(failed());
+                return Err(error(3, CLEAR_FAILED));
             }
         }
         Ok(())
@@ -333,7 +339,8 @@ impl<'a> Cleared<'a> {
 
     pub fn restore(&self) -> Result<(), Problem> {
         let mut failed = false;
-        for (id, bytes) in &self.entries {
+        for (id, backup) in &self.entries {
+            let Some(bytes) = backup else { continue };
             // An external credential editor does not take our lock.
             let mut current = Zeroizing::new(vec![0; MAX + 1]);
             failed |= !matches!(store::read(&self.dir, id, &mut current), Ok(None))

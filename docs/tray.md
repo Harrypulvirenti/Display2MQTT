@@ -38,8 +38,10 @@ the optional last working layout control. Review access before saving.
   the password. Editing those details discards a password you just typed.
   Changing encryption also requires you to enter a stored password again.
 - Changing the device name clears passwords under both names. Adding the first
-  broker clears any password under the chosen name. If Windows refuses to save,
-  the program restores the passwords and tells you if you need to enter one again.
+  broker clears any password under the chosen name. If Windows refuses the save
+  and the program confirms the old settings are still in place, it puts back
+  the usable passwords. If it can’t confirm the old settings or put a password
+  back, it asks you to check the settings and enter the password again.
 - Choose **Test connection**, then **Save changes**. **Discard** cancels
   unsaved edits. If prompted, **Try again** retries the unfinished step.
   Earlier saves still count. **Reload** reads changes made elsewhere.
