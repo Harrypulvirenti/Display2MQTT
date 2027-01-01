@@ -1096,7 +1096,9 @@ exec ./sim"#,
     let err = apply_edit(&mut e, "save", &h.app.exe, &h.app.events, &h.app.cancelled).unwrap_err();
     e.failed(err);
     assert!(
-        e.message.contains("Layout saved") && e.message.contains("Reload"),
+        e.message.contains("Layout saved")
+            && e.message.contains("Reload")
+            && e.message.contains("restart"),
         "{}",
         e.message
     );

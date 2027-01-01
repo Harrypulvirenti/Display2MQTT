@@ -763,7 +763,12 @@ fn clean_locks(dir: &Path) {
         let Some(n) = name.to_str() else { continue };
         if !matches!(
             n,
-            "ui.lock" | "ui.show.lock" | "restart.lock" | "daemon.lock" | "daemon.log.lock"
+            "ui.lock"
+                | "ui.show.lock"
+                | "restart.lock"
+                | "daemon.lock"
+                | "daemon.log.lock"
+                | "password.lock"
         ) && !n
             .strip_prefix("daemon-status-")
             .and_then(|s| s.strip_suffix(".lock"))

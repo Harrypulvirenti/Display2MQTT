@@ -161,6 +161,8 @@ impl Editor {
         self.conflict = matches!(reason, CONFLICT | CAPTURE_RELOAD | RESTORE_FAILED);
         self.message = if self.conflict {
             reason
+        } else if self.step == Step::Store && reason == PASSWORD_BUSY {
+            PASSWORD_BUSY_RETRY
         } else if self.step == Step::Store {
             PASSWORD_RETRY
         } else if self.retry_start {
@@ -539,6 +541,7 @@ impl Editor {
             "config_io" if v["reason"] == "replace_refused" => REPLACE_REFUSED,
             "config_io" => CONFIG_IO,
             "password_clear_failed" => CLEAR_RETRY,
+            "password_busy" => PASSWORD_BUSY,
             "password_restore_failed" => RESTORE_FAILED,
             "profile_exists" => NAME_TAKEN,
             "invalid_password" => PASSWORD_BAD,
@@ -669,15 +672,23 @@ impl Editor {
             if !v["revision"].is_string() {
                 return Err(INVALID);
             }
+            let restart = v["restart_required"].as_bool().ok_or(INVALID)?;
+            if home {
+                let changed = v["changed"].as_bool().ok_or(INVALID)?;
+                // Earlier replies only reported a file change.
+                let removed = match v.get("password_cleared") {
+                    Some(value) => value.as_bool().ok_or(INVALID)?,
+                    None => false,
+                };
+                if restart != (changed || removed) {
+                    return Err(INVALID);
+                }
+                if clear || removed {
+                    self.doc["password_stored"] = json!(false);
+                }
+            }
             self.doc["revision"] = v["revision"].clone();
-            let changed = v["restart_required"].as_bool().ok_or(INVALID)?;
-            self.restart |= changed || clear;
-            if clear {
-                self.doc["password_stored"] = json!(false);
-            }
-            if home && v["changed"].as_bool() != Some(changed) {
-                return Err(INVALID);
-            }
+            self.restart |= restart || (clear && v.get("password_cleared").is_none());
             self.step = if home && self.password == Password::Replace {
                 Step::Store
             } else {
@@ -864,7 +875,7 @@ mod tests {
             let v: Value = serde_json::from_slice(&b).unwrap();
             assert!(v["settings"]["mqtt"].get("username").is_none());
             assert_eq!(v["clear_password"], true);
-            Ok(json!({"revision":"opaque","changed":false,"restart_required":false}))
+            Ok(json!({"revision":"opaque","changed":false,"restart_required":true,"password_cleared":true}))
         });
         assert_eq!((result, calls), (Ok(true), 1));
     }
@@ -966,6 +977,13 @@ mod tests {
         e.failed(err);
         assert_eq!(e.message, CLEAR_RETRY);
         assert_eq!(e.run("save", |_, _| Ok(saved())), Ok(true));
+    }
+    #[test]
+    fn password_busy_explains_wait_and_retry() {
+        let mut e = form();
+        let err = e.reply(json!({"code":"password_busy"})).unwrap_err();
+        e.failed(err);
+        assert!(e.message.contains("password") && e.message.contains("Wait"));
     }
     #[test]
     fn guarded_restore_advice() {

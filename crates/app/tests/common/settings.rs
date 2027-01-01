@@ -1058,7 +1058,13 @@ fn guarded_late_warning_does_not_restore() {
 fn guarded_no_file_change() {
     let (c, mut req, dir) = guarded();
     req["settings"] = c.read()["settings"].clone();
-    assert_eq!(guarded_write(&c, &req, "", 0)["changed"], false);
+    let reply = guarded_write(&c, &req, "", 0);
+    assert_eq!(reply["changed"], false);
+    assert_eq!(reply["restart_required"], true);
+    assert_eq!(reply["password_cleared"], true);
+    let again = guarded_write(&c, &req, "", 0);
+    assert_eq!(again["restart_required"], false);
+    assert_eq!(again["password_cleared"], false);
     assert!(!dir.join("test-password-pc").exists());
     assert!(dir.join("test-password-next").exists());
 }
@@ -1097,4 +1103,136 @@ fn guarded_legacy_set_respects_reservation() {
     fs::write(c.0.join("config.toml.display2mqtt.tmp"), b"busy").unwrap();
     c.pipe("config set-password", b"replacement", 3);
     originals(&dir);
+}
+
+// Start the competing command only once the first writer has cleared the entry.
+fn refusing_writer(c: &Case, req: &Value, dir: &std::path::Path) -> common::OwnedChild {
+    let mut child = c
+        .command("--json config write")
+        .env("DISPLAY2MQTT_SIM_FAULT", "refuse-replace")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn_owned();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(req.to_string().as_bytes())
+        .unwrap();
+    let start = Instant::now();
+    while dir.join("test-password-pc").exists() {
+        assert!(start.elapsed() < Duration::from_secs(5) && child.try_wait().unwrap().is_none());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child
+}
+#[test]
+fn shared_store_second_file_changes_broker_during_refusal() {
+    let (c, req, dir) = guarded();
+    let other = Case(c.0.join("second"));
+    fs::create_dir(&other.0).unwrap();
+    fs::copy(c.config(), other.config()).unwrap();
+    let first = refusing_writer(&c, &req, &dir);
+    let mut second = other
+        .command("--json config write")
+        .env("LOCALAPPDATA", &c.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn_owned();
+    second
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(req.to_string().as_bytes())
+        .unwrap();
+    let out = second.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(first.wait_with_output().unwrap().status.code(), Some(3));
+    assert!(other.text().contains("new.example"));
+    assert!(c.text().contains("old.example"));
+    assert!(!dir.join("test-password-pc").exists());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["password_cleared"],
+        true
+    );
+}
+#[test]
+fn shared_store_explicit_clear_survives_refusal() {
+    let (c, req, dir) = guarded();
+    let first = refusing_writer(&c, &req, &dir);
+    c.run("config clear-password --device-id pc", 0);
+    assert_eq!(first.wait_with_output().unwrap().status.code(), Some(3));
+    assert!(!dir.join("test-password-pc").exists());
+}
+#[test]
+fn shared_store_timeout_leaves_both_unchanged() {
+    let (c, req, dir) = guarded();
+    let lock = fs::File::create(dir.join("password.lock")).unwrap();
+    lock.lock().unwrap();
+    let start = Instant::now();
+    let reply = guarded_write(&c, &req, "", 9);
+    assert_eq!(reply["code"], "password_busy");
+    assert!(start.elapsed() < Duration::from_secs(8));
+    assert!(!c.config().with_extension("toml.bak").exists());
+    assert!(c.text().contains("old.example"));
+    originals(&dir);
+}
+#[test]
+fn shared_store_blocks_set_after_input() {
+    let (c, _, dir) = guarded();
+    let lock = fs::File::create(dir.join("password.lock")).unwrap();
+    lock.lock().unwrap();
+    assert_eq!(
+        c.pipe("config set-password", b"replacement", 9)["code"],
+        "password_busy"
+    );
+    originals(&dir);
+}
+#[test]
+fn shared_store_identity_changes_clear_automatically() {
+    let (c, _, dir) = guarded();
+    for (field, value) in [
+        ("host", json!("new.example")),
+        ("port", json!(1884)),
+        ("tls", json!(true)),
+        ("username", json!("another")),
+        ("device_id", json!("next")),
+    ] {
+        let mut req = write_request(&c);
+        req["settings"]["mqtt"][field] = value;
+        let reply = c.edit("config write", req, 0);
+        assert!(!dir.join("test-password-pc").exists(), "{field}");
+        assert_eq!(reply["password_cleared"], true);
+        if field != "device_id" {
+            c.pipe("config set-password", b"synthetic-marker", 0);
+        }
+    }
+    assert!(!dir.join("test-password-next").exists());
+}
+#[test]
+fn shared_store_first_broker_clears_even_with_false() {
+    let (c, mut req, dir) = guarded();
+    fs::write(c.config(), FILE).unwrap();
+    req["revision"] = c.read()["revision"].clone();
+    req["clear_password"] = json!(false);
+    req["confirm_mqtt_change"] = json!(true);
+    let reply = c.edit("config write", req, 0);
+    assert!(!dir.join("test-password-pc").exists());
+    assert_eq!(reply["password_cleared"], true);
+}
+#[test]
+fn shared_store_unrelated_changes_never_read_password() {
+    let (c, _, dir) = guarded();
+    let mut req = write_request(&c);
+    let m = &mut req["settings"]["mqtt"];
+    m["port"] = json!(1883);
+    m["tls"] = json!(false);
+    m["discovery"] = json!({"enabled":true});
+    m["topic_prefix"] = json!("other");
+    req["settings"]["profiles"]["Zoo"]["unattended"] = json!(false);
+    req["confirm_mqtt_change"] = json!(true);
+    let reply = guarded_write(&c, &req, "fail-password-read", 0);
+    originals(&dir);
+    assert_eq!(reply["password_cleared"], false);
 }

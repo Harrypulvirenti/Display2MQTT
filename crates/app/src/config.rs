@@ -399,7 +399,9 @@ pub fn capture(
         text.as_bytes(),
         force,
         &[],
-    )? {
+    )?
+    .verified
+    {
         warnings.push(UNVERIFIED.into());
     }
     for w in &warnings {
@@ -965,6 +967,11 @@ fn refused_replacement_only_discards_its_unchanged_candidate() {
     fs::remove_dir(path.parent().unwrap()).unwrap();
 }
 
+struct Published {
+    verified: bool,
+    password_cleared: bool,
+}
+
 fn publish(
     path: &Path,
     original: Option<&str>,
@@ -972,7 +979,8 @@ fn publish(
     bytes: &[u8],
     save_backup: bool,
     clear: &[&str],
-) -> Result<bool, Problem> {
+) -> Result<Published, Problem> {
+    let mut cleared = crate::password::Cleared::default();
     #[cfg(windows)]
     if meta.is_some_and(|m| m.permissions().readonly()) {
         return Err(error(
@@ -999,6 +1007,8 @@ fn publish(
         file.write_all(bytes).map_err(io_problem)?;
         file.sync_all().map_err(io_problem)?;
         drop(file);
+        // Wait before rotating backups. A busy store must leave those alone too.
+        cleared = crate::password::Cleared::reserve(clear)?;
         if let Some(old) = original {
             let current = check_destination(path)?;
             let changed = || error(3, CHANGED);
@@ -1009,7 +1019,7 @@ fn publish(
                 return Err(changed());
             }
             if old.as_bytes() == bytes && !clear.is_empty() {
-                crate::password::Cleared::take(clear)?;
+                cleared.clear()?;
                 return Ok(true);
             }
             if save_backup {
@@ -1023,7 +1033,7 @@ fn publish(
                     return Err(changed());
                 }
             }
-            let cleared = crate::password::Cleared::take(clear)?;
+            cleared.clear()?;
             #[cfg(feature = "sim")]
             match std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() {
                 Ok("refuse-replace" | "fail-restore") => {
@@ -1073,7 +1083,7 @@ fn publish(
             }
         } else {
             // Link only the new staged contents, never the old config.
-            let cleared = crate::password::Cleared::take(clear)?;
+            cleared.clear()?;
             if let Err(e) = fs::hard_link(&tmp, path) {
                 if matches!(path.try_exists(), Ok(false)) {
                     cleared.restore()?;
@@ -1088,6 +1098,10 @@ fn publish(
         verified
             && (original.is_none()
                 || std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() != Ok("verification-failed"))
+    });
+    let result = result.map(|verified| Published {
+        verified,
+        password_cleared: cleared.removed(),
     });
     #[cfg(any(windows, feature = "sim"))]
     if replacing {

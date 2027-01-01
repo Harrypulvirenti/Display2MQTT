@@ -187,7 +187,8 @@ file is refused. Preview cannot be combined with `--force`.
 
 Send one UTF-8 JSON object (up to 4 MiB) to `display2mqtt.exe --json config write` and close stdin.
 All JSON requests reject duplicate keys at any depth with `invalid_input`.
-For example, to add MQTT to the example above, supply the following with the actual revision.
+Adding MQTT clears any saved password for the chosen device ID, even if the request omits
+`clear_password`. For example, to add MQTT to the example above, supply the actual revision.
 
 ```json
 {
@@ -209,8 +210,12 @@ Order arrays are optional. Existing keys keep their positions. New entries follo
 order, then any unlisted new names in sorted order. Each list must contain unique strings.
 
 ```json
-{"schema_version":1,"exit_code":0,"changed":true,"revision":"new-opaque","restart_required":true,"warnings":[]}
+{"schema_version":1,"exit_code":0,"changed":true,"password_cleared":false,"revision":"new-opaque","restart_required":true,"warnings":[]}
 ```
+
+In this example there was no password to remove. `changed` reports a file change.
+`password_cleared` reports whether the command removed at least one stored password.
+Either change sets `restart_required` to true.
 
 Treat the revision as opaque and pass it back unchanged. Null means create only if absent.
 The token detects ordinary edits between runs of the same program, including comment-only edits.
@@ -426,12 +431,18 @@ the sender or the operating system. The response contains only status and the de
 {"schema_version":1,"exit_code":0,"device_id":"desktop","password_stored":true,"restart_required":true}
 ```
 
-The password belongs to this Windows user and device ID on this PC. When adding a broker,
-changing its address, port, encryption, user name or device ID, or removing a password, set
-the top-level `clear_password` field of `config write` to `true`. The default is false.
-After validation and staging, the command clears passwords for the current and proposed device IDs
-before replacing the file. It also clears the password if the file is unchanged.
+The password belongs to this Windows user and device ID on this PC. After validation and staging,
+`config write` clears passwords for the current and proposed device IDs before publishing a new
+MQTT connection or changing its effective host, port, encryption, user name or device ID.
+Setting `clear_password` to false cannot override this. Discovery, topic prefix and profile
+permissions alone leave passwords untouched. To remove a password without changing the
+connection, set the top-level `clear_password` field to `true`, even if the file is unchanged.
 A crash or power loss between clearing and replacement can leave the old settings without a password.
+
+All password changes share one lock in the data directory across settings files. The CLI waits
+up to three seconds for it after reading input and reserving the settings file when needed.
+On `password_busy` (exit 9), wait and retry the unfinished command. The operating system releases
+the lock when the process exits.
 
 If clearing fails (`password_clear_failed`) or replacement is refused (`config_io` with
 `reason` set to `replace_refused` for Windows file contention), the command restores cleared
