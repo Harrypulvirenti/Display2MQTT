@@ -41,8 +41,7 @@ async def check_pc(hass, base):
     if not mqtt.is_connected(hass):
         return "disconnected", None
     pc = PC(hass, base, {})
-    announced = asyncio.Event()
-    results_ready = asyncio.Event()
+    updated = asyncio.Event()
     error = None
 
     @callback
@@ -50,28 +49,26 @@ async def check_pc(hass, base):
         nonlocal error
         error = error or problem(data)
         if error:
-            announced.set()
-            results_ready.set()
+            updated.set()
 
     @callback
     def changed():
         nonlocal error
         if not pc.connected:
             error = "disconnected"
-        elif pc.online is False:
-            error = "offline"
-        if error or (pc.online and pc.diagnostic):
-            announced.set()
-        if error or pc.subscribed:
-            results_ready.set()
+        updated.set()
 
     try:
         try:
             async with asyncio.timeout(SETUP_TIMEOUT):
                 pc.listeners.add(changed)
                 await pc.subscribe(inspect)
-                await announced.wait()
+                while not error and not (pc.online and pc.diagnostic):
+                    updated.clear()
+                    await updated.wait()
         except TimeoutError:
+            if pc.online is False:
+                return "offline", None
             if not pc.diagnostic and pc.online is None:
                 return "nothing", None
             return ("missing_availability" if pc.online is None else "missing_diagnostics"), None
@@ -85,16 +82,27 @@ async def check_pc(hass, base):
         warning = None
         try:
             async with asyncio.timeout(STATUS_TIMEOUT):
-                await results_ready.wait()
-                if not error:
+                while not error and not (pc.online and pc.subscribed):
+                    updated.clear()
+                    await updated.wait()
+                if error:
+                    return error, None
+                try:
                     await pc.command("status")
+                except HomeAssistantError as exc:
+                    if exc.translation_domain == DOMAIN and exc.translation_key in messages.ERRORS:
+                        warning = exc.translation_key
+                    else:
+                        warning = "no_answer"
+                # An offline message interrupts the request. Allow a restart
+                # within the same deadline, without sending a second request.
+                while not error and not pc.online:
+                    updated.clear()
+                    await updated.wait()
         except TimeoutError:
+            if pc.online is False:
+                return "offline", None
             warning = "no_answer"
-        except HomeAssistantError as exc:
-            if exc.translation_domain == DOMAIN and exc.translation_key in messages.ERRORS:
-                warning = exc.translation_key
-            else:
-                warning = "no_answer"
         # A failed publish can precede the connection status callback.
         if not mqtt.is_connected(hass):
             return "disconnected", None
@@ -106,6 +114,14 @@ async def check_pc(hass, base):
 
 
 class DisplayFlow(ConfigFlow, domain=DOMAIN):
+    _check = None
+
+    @callback
+    def async_remove(self):
+        if self._check is not None:
+            self._check.cancel()
+            self._check = None
+
     async def async_step_mqtt(self, discovery_info):
         base, _, suffix = discovery_info.topic.rpartition("/")
         if not valid_base(base) or suffix != "diagnostics":
@@ -143,11 +159,19 @@ class DisplayFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_confirm()
 
     async def async_step_confirm(self, user_input=None):
-        if user_input is None:
+        if user_input is None or self.context.get("checking"):
             return self.async_show_form(step_id="confirm", data_schema=probatio.Schema({}),
                                         description_placeholders={"pc": self.base})
         self.context["checking"] = True
-        reason, profiles = await check_pc(self.hass, self.base)
+        self._check = self.hass.async_create_task(check_pc(self.hass, self.base))
+        try:
+            reason, profiles = await self._check
+        except asyncio.CancelledError:
+            if self._check is not None:
+                raise
+            return self.async_abort(reason="cancelled")
+        if self._check is None:
+            return self.async_abort(reason="cancelled")
         values = {"base": self.base}
         if profiles is None:
             return self.async_abort(reason=reason, description_placeholders=values)

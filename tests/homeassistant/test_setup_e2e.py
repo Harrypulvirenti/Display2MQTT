@@ -30,11 +30,11 @@ def stop(process):
             process.wait()
 
 
-def start(stack, folder, *args):
+def start(stack, folder, *args, stderr=subprocess.DEVNULL):
     env = dict(PATH=os.environ["PATH"], HOME=str(folder), APPDATA=str(folder),
                LOCALAPPDATA=str(folder), TMPDIR=str(folder), XDG_CONFIG_HOME=str(folder))
     process = subprocess.Popen(args, cwd=folder, env=env, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=stderr)
     stack.callback(stop, process)
     print(f"{Path(args[0]).name} pid={process.pid} in {folder}")
     return process
@@ -47,7 +47,8 @@ async def wait_for(predicate):
 
 
 @pytest.mark.parametrize("scenario", [
-    "nothing", "no_answer", "ahead", "behind", "success", "discovery", "discovered", "qos2",
+    "restart", "port_retry", "nothing", "no_answer", "ahead", "behind",
+    "success", "discovery", "discovered", "qos2",
 ])
 async def test_real_setup(hass, socket_enabled, enable_custom_integrations, tmp_path,
                           monkeypatch, scenario):
@@ -56,23 +57,43 @@ async def test_real_setup(hass, socket_enabled, enable_custom_integrations, tmp_
     hass.config.config_dir = str(tmp_path)
     (tmp_path / "configuration.yaml").write_text("{}")
     with ExitStack() as stack:
-        with socket.socket() as reservation:
+        for attempt in range(3):
+            reservation = stack.enter_context(socket.socket())
             reservation.bind((HOST, 0))
             port = reservation.getsockname()[1]
-        config = f"listener {port} {HOST}\nallow_anonymous true\n"
-        if scenario == "no_answer":
-            # Keep the announcement and command path, drop only the reply.
-            (tmp_path / "acl").write_text(f"topic deny {BASE}/result\ntopic readwrite #\n")
-            config += "acl_file acl\n"
-        (tmp_path / "broker.conf").write_text(config)
-        broker = start(stack, tmp_path, "mosquitto", "-c", "broker.conf")
-
-        def listening():
-            assert broker.poll() is None
-            with socket.socket() as probe:
-                return probe.connect_ex((HOST, port)) == 0
-
-        await wait_for(listening)
+            if scenario == "port_retry" and attempt == 0:
+                # A competing listener takes the first port before the broker starts.
+                occupied = reservation
+                occupied.listen()
+            else:
+                reservation.close()
+            config = f"listener {port} {HOST}\nallow_anonymous true\n"
+            if scenario == "no_answer":
+                # Keep the announcement and command path, drop only the reply.
+                (tmp_path / "acl").write_text(f"topic deny {BASE}/result\ntopic readwrite #\n")
+                config += "acl_file acl\n"
+            (tmp_path / "broker.conf").write_text(config)
+            # Only our child's post-bind startup message proves it owns the port.
+            # Never probe a listener which may belong to another process.
+            log = tmp_path / f"broker-{attempt}.log"
+            with log.open("wb") as output:
+                broker = start(stack, tmp_path, "mosquitto", "-c", "broker.conf", stderr=output)
+            try:
+                await wait_for(lambda: broker.poll() is not None or
+                               any("mosquitto version" in line and line.endswith(" running")
+                                   for line in log.read_text().splitlines()))
+            except TimeoutError:
+                await hass.async_add_executor_job(stop, broker)
+                continue
+            if broker.poll() is None:
+                break
+        else:
+            pytest.fail("Test broker failed to start on three loopback ports")
+        if scenario == "port_retry":
+            assert port != occupied.getsockname()[1]
+            occupied.setblocking(False)
+            with pytest.raises(BlockingIOError):
+                occupied.accept()
         profiles = (ROOT / "config/example.toml").read_text().split("[mqtt]")[0]
 
         def launch(discovery):
@@ -100,6 +121,20 @@ enabled = {str(discovery).lower()}
                 await wait_for(lambda: any(m.topic == BASE + "/availability" and
                                            m.payload == "online" for m in seen))
                 assert daemon.poll() is None
+                if scenario == "restart":
+                    await hass.async_add_executor_job(stop, daemon)
+                    await wait_for(lambda: any(m.topic == BASE + "/availability" and
+                                               m.payload == "offline" for m in seen))
+                    # Restart only once setup itself has received retained offline.
+                    notify = client.PC.notify
+
+                    def restart(pc):
+                        nonlocal daemon
+                        notify(pc)
+                        if pc.online is False and not pc.closed and daemon.poll() is not None:
+                            daemon = launch(False)
+
+                    monkeypatch.setattr(client.PC, "notify", restart)
                 await exercise(hass, scenario, seen, monkeypatch, client)
                 if scenario == "ahead":
                     # The simulator persists every change, including rollbacks.
@@ -113,6 +148,7 @@ enabled = {str(discovery).lower()}
                     await wait_for(lambda: any(m.topic == BASE + "/availability" and
                                                m.payload == "online" for m in seen))
                     await exercise(hass, "success", seen, monkeypatch, client)
+                assert broker.poll() is None and daemon.poll() is None
             finally:
                 unsubscribe()
         finally:

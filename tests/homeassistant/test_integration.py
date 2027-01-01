@@ -208,7 +208,8 @@ async def test_setup(hass, mqtt_mock, availability, updates, reason):
         assert command["action"] == "status"
         send(hass, "result", result(command))
 
-    with patch.object(mqtt, "async_publish", reply):
+    with patch.object(mqtt, "async_publish", reply), \
+            patch("custom_components.display2mqtt.config_flow.SETUP_TIMEOUT", .4):
         task = asyncio.create_task(flow.async_configure(step["flow_id"], {}))
         await asyncio.sleep(.05)
         async_dispatcher_send(hass, MQTT_PROCESSED_SUBSCRIPTIONS, [(BASE + "/result", 1)])
@@ -618,3 +619,69 @@ def test_connection_guide():
     assert "certificate" in before and "Encrypt connection" in before
     assert before.index("Test connection") < before.index("Try without encryption")
     assert "password and commands" in before and "automatically" in before
+
+
+@pytest.mark.parametrize("event", ["restart", "during_status", "duplicate", "abort", "abort_status"])
+async def test_confirmation_lifecycle(hass, mqtt_mock, event):
+    flow = hass.config_entries.flow
+    step = await flow.async_init(DOMAIN, context={"source": "user"},
+                                 data={"device_id": "desk", "topic_prefix": DOMAIN})
+    flow_id = step["flow_id"]
+    published = asyncio.Event()
+    commands = []
+
+    async def publish(_, topic, payload, **kwargs):
+        command = json.loads(payload)
+        commands.append(command["action"])
+        published.set()
+        if event == "during_status":
+            send(hass, "availability", "offline")
+        elif event != "abort_status":
+            send(hass, "result", result(command))
+
+    with patch.object(mqtt, "async_publish", publish):
+        tasks = [asyncio.create_task(flow.async_configure(flow_id, {}))
+                 for _ in range(2 if event == "duplicate" else 1)]
+        await asyncio.sleep(.03)
+        assert mqtt_mock.is_active_subscription(BASE + "/availability")
+        send(hass, "diagnostics", DIAG)
+        await asyncio.sleep(.02)
+        if event == "abort":
+            flow.async_abort(flow_id)
+        if event == "restart":
+            send(hass, "availability", "offline", retain=True)
+            await asyncio.sleep(.03)
+        async_dispatcher_send(hass, MQTT_PROCESSED_SUBSCRIPTIONS, [(BASE + "/result", 1)])
+        send(hass, "availability", "online")
+        if event in ("during_status", "abort_status"):
+            await asyncio.wait_for(published.wait(), 1)
+            if event == "abort_status":
+                flow.async_abort(flow_id)
+            else:
+                await asyncio.sleep(.03)
+                send(hass, "availability", "online")
+        results = await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 2)
+    assert commands == ([] if event == "abort" else ["status"])
+    assert all(isinstance(item, dict) for item in results), results
+    if event.startswith("abort"):
+        assert results[0]["type"] == "abort"
+        assert not hass.config_entries.async_entries(DOMAIN)
+        for topic in ("availability", "diagnostics", "result", "state"):
+            assert not mqtt_mock.is_active_subscription(f"{BASE}/{topic}")
+    else:
+        assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+        entry, = [item for item in results if item["type"] == "create_entry"]
+        assert entry.get("description") == ("no_answer" if event == "during_status" else None)
+    assert not flow.async_progress_by_handler(DOMAIN)
+
+
+@pytest.mark.parametrize("language,expected", [
+    ("en", ["until the clocks agree", "may be refused too", "before relying on it"]),
+    ("it", ["finché gli orologi", "potrebbero essere rifiutati", "prima di farvi affidamento"]),
+])
+def test_warning_certainty(language, expected):
+    path = Path(f"custom_components/display2mqtt/translations/{language}.json")
+    texts = json.loads(path.read_text())["config"]["create_entry"]
+    for key, phrase in zip(("stale", "refused", "no_answer"), expected, strict=True):
+        assert phrase in texts[key]
+        assert phrase in texts[key + "_no_layouts"]

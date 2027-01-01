@@ -29,16 +29,17 @@
       "nothing": "No announcement received on {base}/availability or {base}/diagnostics. Check the device ID, topic prefix and broker connection.",
       "missing_availability": "Received diagnostics but no availability message on {base}/availability.",
       "missing_diagnostics": "The PC announced it was online, but no valid diagnostics arrived on {base}/diagnostics.",
-      "disconnected": "Home Assistant lost its MQTT connection while checking {base}. Reconnect and try again."
+      "disconnected": "Home Assistant lost its MQTT connection while checking {base}. Reconnect and try again.",
+      "cancelled": "Setup cancelled."
     },
     "create_entry": {
       "no_layouts": "Allow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it.",
-      "stale": "The PC rejected the status request as too old (stale) on {base}/result. Synchronize the clocks on the PC and Home Assistant. Layouts will not switch until this is resolved.",
-      "refused": "The PC refused the status request on {base}/result with code {code}. Layouts will not switch until this is resolved.",
-      "no_answer": "No status reply arrived on {base}/result. Check message delivery on {base}/command and {base}/result. Layouts will not switch until this is resolved.",
-      "stale_no_layouts": "The PC rejected the status request as too old (stale) on {base}/result. Synchronize the clocks on the PC and Home Assistant. Layouts will not switch until this is resolved.\n\nAllow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it.",
-      "refused_no_layouts": "The PC refused the status request on {base}/result with code {code}. Layouts will not switch until this is resolved.\n\nAllow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it.",
-      "no_answer_no_layouts": "No status reply arrived on {base}/result. Check message delivery on {base}/command and {base}/result. Layouts will not switch until this is resolved.\n\nAllow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it."
+      "stale": "The PC rejected the status request as too old (stale) on {base}/result. Synchronize the clocks on the PC and Home Assistant. Layout buttons will be refused until the clocks agree.",
+      "refused": "The PC refused the status request on {base}/result with code {code}. Layout buttons may be refused too.",
+      "no_answer": "No status reply arrived on {base}/result. Check message delivery on {base}/command and {base}/result. Check that a layout button works before relying on it.",
+      "stale_no_layouts": "The PC rejected the status request as too old (stale) on {base}/result. Synchronize the clocks on the PC and Home Assistant. Layout buttons will be refused until the clocks agree.\n\nAllow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it.",
+      "refused_no_layouts": "The PC refused the status request on {base}/result with code {code}. Layout buttons may be refused too.\n\nAllow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it.",
+      "no_answer_no_layouts": "No status reply arrived on {base}/result. Check message delivery on {base}/command and {base}/result. Check that a layout button works before relying on it.\n\nAllow a layout in Display2MQTT on the PC, then choose Configure in Home Assistant to show it."
     }
   },
   "options": {
