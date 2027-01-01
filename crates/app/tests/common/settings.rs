@@ -1297,3 +1297,64 @@ fn guarded_read_error_blocks_clearing_until_the_store_is_readable() {
     assert_eq!(guarded_write(&c, &req, "", 0)["password_cleared"], true);
     assert!(!current.exists() && !next.exists());
 }
+
+// Hold the store as the winning writer. Once the other process has staged
+// its request, publish the winning file and credential before releasing it.
+fn changed_during_password_wait(first_save: bool, fault: &str) {
+    let (c, mut req, dir) = guarded();
+    let winner = c.text().replace("old.example", "winner.example");
+    if first_save {
+        fs::rename(c.config(), c.0.join("initial")).unwrap();
+        req["revision"] = Value::Null;
+        req["confirm_mqtt_change"] = json!(true);
+    } else {
+        req["settings"] = c.read()["settings"].clone();
+    }
+    let lock = fs::File::options()
+        .write(true)
+        .open(dir.join("password.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let mut child = c
+        .command("--json config write")
+        .env("DISPLAY2MQTT_SIM_FAULT", fault)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn_owned();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(req.to_string().as_bytes())
+        .unwrap();
+    let stage = c.config().with_extension("toml.display2mqtt.tmp");
+    let start = Instant::now();
+    while !stage.metadata().is_ok_and(|m| m.len() > 0) {
+        assert!(start.elapsed() < Duration::from_secs(5) && child.try_wait().unwrap().is_none());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    fs::write(c.config(), &winner).unwrap();
+    let password = dir.join("test-password-pc");
+    fs::write(&password, b"second-marker").unwrap();
+    drop(lock);
+    let out = child.wait_with_output().unwrap();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(c.text(), winner);
+    assert!(!stage.exists());
+    assert!(fs::read(password).is_ok_and(|v| v == b"second-marker"));
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(reply["code"], "config_changed");
+}
+
+#[test]
+fn first_save_preserves_the_winner_after_password_wait() {
+    changed_during_password_wait(true, "");
+    changed_during_password_wait(true, "fail-password-read");
+}
+
+#[test]
+fn password_only_removal_rechecks_the_file_after_password_wait() {
+    changed_during_password_wait(false, "");
+    changed_during_password_wait(false, "fail-password-read");
+}

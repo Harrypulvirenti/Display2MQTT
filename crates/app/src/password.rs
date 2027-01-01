@@ -295,11 +295,16 @@ impl<'a> Cleared<'a> {
         !self.entries.is_empty()
     }
 
-    pub fn reserve(ids: &[&'a str]) -> Result<Self, Problem> {
+    pub fn reserve(
+        ids: &[&'a str],
+        recheck: impl FnOnce() -> Result<(), Problem>,
+    ) -> Result<Self, Problem> {
         if ids.is_empty() {
             return Ok(Self::default());
         }
         let (dir, guard) = lock()?;
+        // A stale request must not even read the winning writer's password.
+        recheck()?;
         let mut entries = Vec::new();
         for &id in ids {
             let mut bytes = Zeroizing::new(vec![0; MAX + 1]);

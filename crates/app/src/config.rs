@@ -980,6 +980,17 @@ fn publish(
     save_backup: bool,
     clear: &[&str],
 ) -> Result<Published, Problem> {
+    let password_only = !clear.is_empty() && original.map(str::as_bytes) == Some(bytes);
+    let recheck = || match (original, meta, check_destination(path)) {
+        (None, None, Ok(None)) => Ok(()),
+        (Some(old), Some(expected), Ok(Some(current)))
+            if current.permissions() == expected.permissions()
+                && fs::read(path).is_ok_and(|data| data == old.as_bytes()) =>
+        {
+            Ok(())
+        }
+        _ => Err(error(3, CHANGED)),
+    };
     let mut cleared = crate::password::Cleared::default();
     #[cfg(windows)]
     if meta.is_some_and(|m| m.permissions().readonly()) {
@@ -1007,33 +1018,23 @@ fn publish(
         file.write_all(bytes).map_err(io_problem)?;
         file.sync_all().map_err(io_problem)?;
         drop(file);
-        if let Some(old) = original {
-            let current = check_destination(path)?;
-            let changed = || error(3, CHANGED);
-            let metadata = current.as_ref().ok_or_else(changed)?;
-            if meta.is_none_or(|m| m.permissions() != metadata.permissions())
-                || fs::read(path).map_err(io_problem)? != old.as_bytes()
-            {
-                return Err(changed());
-            }
-            // A busy or unreadable password store must leave backups untouched.
-            cleared = crate::password::Cleared::reserve(clear)?;
-            if old.as_bytes() == bytes && !clear.is_empty() {
-                cleared.clear()?;
-                return Ok(true);
-            }
-            if save_backup {
-                backup(path, old, metadata).map_err(copy_problem)?;
-                // Directory enumeration and syncing can take time. Recheck
-                // the source after backup as well as before copying it.
-                let current = check_destination(path)?.ok_or_else(changed)?;
-                if metadata.permissions() != current.permissions()
-                    || fs::read(path).map_err(io_problem)? != old.as_bytes()
-                {
-                    return Err(changed());
-                }
-            }
-            cleared.clear()?;
+        // A busy or unreadable password store must leave backups untouched.
+        cleared = crate::password::Cleared::reserve(clear, recheck)?;
+        if save_backup
+            && !password_only
+            && let Some((old, metadata)) = original.zip(meta)
+        {
+            recheck()?;
+            backup(path, old, metadata).map_err(copy_problem)?;
+        }
+        // The lock wait or backup may have outlasted the original revision.
+        // This includes a first save whose destination must still be absent.
+        recheck()?;
+        cleared.clear()?;
+        if password_only {
+            return Ok(true);
+        }
+        if let Some((old, _metadata)) = original.zip(meta) {
             #[cfg(feature = "sim")]
             match std::env::var("DISPLAY2MQTT_SIM_FAULT").as_deref() {
                 Ok("refuse-replace" | "fail-restore") => {
@@ -1042,7 +1043,7 @@ fn publish(
                         path,
                         &tmp,
                         old.as_bytes(),
-                        metadata,
+                        _metadata,
                         bytes,
                         &cleared,
                         || Err(io::Error::from_raw_os_error(5)),
@@ -1065,7 +1066,7 @@ fn publish(
                     path,
                     &tmp,
                     old.as_bytes(),
-                    metadata,
+                    _metadata,
                     bytes,
                     &cleared,
                     || display2mqtt_windows::replace_config(path, &tmp),
@@ -1083,8 +1084,6 @@ fn publish(
             }
         } else {
             // Link only the new staged contents, never the old config.
-            cleared = crate::password::Cleared::reserve(clear)?;
-            cleared.clear()?;
             if let Err(e) = fs::hard_link(&tmp, path) {
                 if matches!(path.try_exists(), Ok(false)) {
                     cleared.restore()?;
@@ -1110,10 +1109,7 @@ fn publish(
     }
     // Successful rename consumed our staging name. A subsequent writer
     // may already own it.
-    if original.is_none()
-        || result.is_err()
-        || (!clear.is_empty() && original.map(str::as_bytes) == Some(bytes))
-    {
+    if original.is_none() || result.is_err() || password_only {
         let _ = fs::remove_file(tmp);
     }
     result
