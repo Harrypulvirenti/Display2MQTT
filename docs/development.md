@@ -395,10 +395,13 @@ no revision argument of its own. A separate editor can still race the final file
 
 ## Home Assistant
 
-With [uv](https://docs.astral.sh/uv/) on PATH, run `./scripts/test_homeassistant.sh`.
+With [uv](https://docs.astral.sh/uv/), Cargo and `mosquitto` on PATH, run `./scripts/test_homeassistant.sh`.
 It downloads managed Python 3.14 and `pytest-homeassistant[bluetooth]==2026.12.3`
-into the ignored `.tools/` directory. Tests use Home Assistant's simulated MQTT
-client. They need no accounts or running services. The version test compares
+into the ignored `.tools/` directory. Three pytest workers run the simulated MQTT
+tests and the setup tests in parallel. Each setup case starts its own loopback Mosquitto
+and simulator build of Display2MQTT and uses Home Assistant's MQTT client. Run just
+these cases with `./scripts/test_homeassistant.sh -k real_setup`. No accounts or running
+services are needed. The version test compares
 `custom_components/display2mqtt/manifest.json` with the workspace version in
 `Cargo.toml`. Change both together. Linux CI also runs hassfest.
 
