@@ -59,9 +59,12 @@ class Window(unittest.TestCase):
             self.assertEqual(preview["profile_order"], ["current", "dp_only", "hdmi_only"])
             self.assertEqual(rows["displays"], run(["status"])[0]["displays"])
             self.assertEqual(run(["status"])[0]["profile"], "Both")
-            run(["profiles", "apply", "--confirm", "15", "--progress", "--", "Cable"], expected=2)
+            apply = ["profiles", "apply", "--confirm", "15", "--progress"]
+            for stale in (["--", "Desk"], ["--revision", "", "--", "Desk"]):
+                run([*apply, *stale], "keep\n", expected=2)
+            apply += ["--revision", "opaque", "--"]
+            run([*apply, "Cable"], expected=2)
             self.assertFalse((work / "rolled-back").exists())
-            apply = ["profiles", "apply", "--confirm", "15", "--progress", "--"]
             progress, kept = run([*apply, "Desk"], "keep\n")
             self.assertEqual(progress["event"], "confirmation_required")
             self.assertEqual(kept["outcome"], "applied")
