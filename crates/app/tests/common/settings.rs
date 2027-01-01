@@ -1224,6 +1224,16 @@ fn shared_store_first_broker_clears_even_with_false() {
 #[test]
 fn shared_store_unrelated_changes_never_read_password() {
     let (c, _, dir) = guarded();
+    let mut label = write_request(&c);
+    label["settings"]["profiles"]["Zoo"]["display_name"] = json!("Desk");
+    let before = c.read();
+    let saved = guarded_write(&c, &label, "fail-password-read", 0);
+    assert_eq!(saved["restart_required"], false);
+    originals(&dir);
+    let after = c.read();
+    assert_ne!(before["revision"], after["revision"]);
+    assert!(after["runtime_revision"].is_string());
+    assert_eq!(before["runtime_revision"], after["runtime_revision"]);
     let mut req = write_request(&c);
     let m = &mut req["settings"]["mqtt"];
     m["port"] = json!(1883);
@@ -1233,6 +1243,8 @@ fn shared_store_unrelated_changes_never_read_password() {
     req["settings"]["profiles"]["Zoo"]["unattended"] = json!(false);
     req["confirm_mqtt_change"] = json!(true);
     let reply = guarded_write(&c, &req, "fail-password-read", 0);
+    assert_eq!(reply["restart_required"], true);
+    assert_ne!(after["runtime_revision"], c.read()["runtime_revision"]);
     originals(&dir);
     assert_eq!(reply["password_cleared"], false);
 }
@@ -1357,4 +1369,63 @@ fn first_save_preserves_the_winner_after_password_wait() {
 fn password_only_removal_rechecks_the_file_after_password_wait() {
     changed_during_password_wait(false, "");
     changed_during_password_wait(false, "fail-password-read");
+}
+
+#[test]
+fn readable_edit_keeps_identity_and_approval() {
+    let c = Case::new();
+    fs::write(c.config(), FILE).unwrap();
+    let mut req = write_request(&c);
+    req["settings"]["profiles"]["Zoo"]["display_name"] = json!("Office");
+    let result = c.edit("config write", req, 0);
+    assert_eq!(result["restart_required"], false);
+    assert_eq!(result["password_cleared"], false);
+    let read = c.read();
+    assert_eq!(
+        read["settings"]["profiles"]["Zoo"]["display_name"],
+        "Office"
+    );
+    assert_eq!(read["settings"]["profiles"]["Zoo"]["unattended"], true);
+    assert_eq!(c.run("profiles list", 0)["profiles"], json!(["Zoo", "A"]));
+    let mut req = write_request(&c);
+    req["settings"]["profiles"]["Zoo"]["display_name"] = json!("a");
+    assert_eq!(
+        c.edit("config write", req, 3)["reason"],
+        "duplicate_display_name"
+    );
+    let rename = json!({"schema_version":1,"revision":read["revision"],"confirm_mqtt_change":true});
+    c.edit("profiles rename Zoo study", rename, 0);
+    let mut req = write_request(&c);
+    let profile = &mut req["settings"]["profiles"]["study"];
+    assert_eq!(profile["display_name"], "Office");
+    profile.as_object_mut().unwrap().remove("display_name");
+    assert_eq!(c.edit("config write", req, 0)["restart_required"], false);
+    assert!(!c.text().contains("display_name"));
+}
+
+#[test]
+fn readable_setup_and_capture() {
+    let c = Case::new();
+    c.run("config init", 0);
+    let doc = c.read();
+    for command in ["profiles list", "status", "doctor"] {
+        let out = c.command(command).output().unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("current — All displays"),
+            "{command}"
+        );
+    }
+    for (key, label) in [
+        ("current", "All displays"),
+        ("dp_only", "DisplayPort only"),
+        ("hdmi_only", "HDMI only"),
+    ] {
+        assert_eq!(doc["settings"]["profiles"][key]["display_name"], label);
+    }
+    c.run("profiles capture desk --display-name Office", 0);
+    c.run("profiles capture desk --force", 0);
+    assert_eq!(
+        c.read()["settings"]["profiles"]["desk"]["display_name"],
+        "Office"
+    );
 }

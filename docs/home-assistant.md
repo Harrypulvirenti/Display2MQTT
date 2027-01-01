@@ -73,6 +73,16 @@ stays under MQTT, see [discovery cleanup](cli.md#moving-discovery).
 The new controls have different entity IDs. Replace the old IDs and test
 each automation before enabling it again.
 
+## Layout names on the PC and in Home Assistant
+
+**Rename** in Display2MQTT changes the name on the PC only. The integration receives
+the automation name, such as `dp_only`. It uses its own names for buttons and the
+*Layout* control. Choose *Configure* in Home Assistant to call it *DisplayPort only*
+there too. Check automations that compare or select an option by its displayed text
+when you change that option in Home Assistant.
+
+MQTT discovery alone shows the automation names. The PC never sends its local labels over MQTT.
+
 ## Install and choose layouts
 
 1. As an administrator, open *Settings → Marketplace → Add from link*.

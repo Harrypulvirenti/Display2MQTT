@@ -548,6 +548,7 @@ fn record(result: &Outcome) {
 
 fn loaded(text: &str, snapshot: &mut Value) -> Result<Config, ConfigError> {
     let config = Config::parse(text)?;
+    snapshot["runtime_revision"] = json!(crate::config::settings::runtime_revision(text, &config));
     snapshot["config_revision"] = json!(crate::config::settings::revision(text));
     Ok(config)
 }

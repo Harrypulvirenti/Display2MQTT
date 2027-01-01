@@ -169,6 +169,8 @@ enum Profiles {
     Capture {
         name: String,
         #[arg(long)]
+        display_name: Option<String>,
+        #[arg(long)]
         force: bool,
     },
     Validate {
@@ -177,6 +179,9 @@ enum Profiles {
     /// Save a verified layout unless a test option is given
     Apply {
         name: String,
+        /// Require the settings revision returned by config read
+        #[arg(long, value_name = "TOKEN")]
+        revision: Option<String>,
         /// Validate without changing displays
         #[arg(long,conflicts_with_all=["temporary","confirm"])]
         dry_run: bool,
@@ -383,7 +388,7 @@ fn run(cli: Cli) -> Result<Report, Problem> {
             let names: Vec<_> = c.profiles.keys().map(ProfileName::as_str).collect();
             let mut r = Report::new("", json!({"profiles":names}));
             for n in names {
-                r.line(n);
+                r.line(config::profile_title(&c, n));
             }
             return Ok(r);
         }
@@ -398,6 +403,20 @@ fn run(cli: Cli) -> Result<Report, Problem> {
     {
         return Err(error(2, "--progress requires --json and --confirm."));
     }
+    // A stale request must not even trigger startup recovery. Keep the
+    // parsed snapshot so validation and application cannot reopen the file.
+    let pinned = if let Profiles(self::Profiles::Apply {
+        revision: Some(token),
+        ..
+    }) = &cli.command
+    {
+        match settings::apply_config(&path()?, token) {
+            Ok(cfg) => Some(Box::new(cfg)),
+            Err(report) => return Ok(report),
+        }
+    } else {
+        None
+    };
     let changes = matches!(
         cli.command,
         Restore { .. } | Profiles(self::Profiles::Apply { dry_run: false, .. })
@@ -423,6 +442,7 @@ fn run(cli: Cli) -> Result<Report, Problem> {
         Profiles(self::Profiles::Apply {
             name,
             dry_run: false,
+            revision: _,
             temporary,
             confirm,
             progress,
@@ -437,6 +457,7 @@ fn run(cli: Cli) -> Result<Report, Problem> {
             rt.change(
                 runtime::Change::Apply {
                     path: path(),
+                    pinned,
                     name,
                     mode,
                     progress,
@@ -451,10 +472,16 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                     let mut r = Report::default();
                     if matches!(action, Status) {
                         let cfg = path().and_then(|p| config::load(&p)).ok();
-                        let name = cfg.and_then(|c| active_profile(&c, &t, None));
+                        let name = cfg.as_ref().and_then(|c| active_profile(c, &t, None));
                         let label = name.as_ref().map(ProfileName::as_str);
                         r.data["profile"] = json!(label);
-                        r.line(format!("Profile: {}", label.unwrap_or("unknown")));
+                        r.line(format!(
+                            "Profile: {}",
+                            label.zip(cfg.as_ref()).map_or_else(
+                                || "unknown".into(),
+                                |(key, c)| config::profile_title(c, key)
+                            )
+                        ));
                     }
                     r.displays(&t, verbose);
                     if matches!(action, Displays(_)) && cli.json {
@@ -479,16 +506,28 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                     Ok(r)
                 }
                 Config(Settings::Init { force, dry_run }) => {
-                    config::capture(&path()?, &t, None, force, dry_run)
+                    config::capture(&path()?, &t, None, None, force, dry_run)
                 }
-                Profiles(self::Profiles::Capture { name, force }) => {
-                    config::capture(&path()?, &t, Some(profile(&name)?), force, false)
-                }
+                Profiles(self::Profiles::Capture {
+                    name,
+                    force,
+                    display_name,
+                }) => config::capture(
+                    &path()?,
+                    &t,
+                    Some(profile(&name)?),
+                    display_name.as_deref(),
+                    force,
+                    false,
+                ),
                 Profiles(
                     self::Profiles::Validate { name } | self::Profiles::Apply { name, .. },
                 ) => runtime::validate(
                     &*rt.backend,
-                    &config::load(&path()?)?,
+                    &match pinned {
+                        Some(cfg) => *cfg,
+                        None => config::load(&path()?)?,
+                    },
                     &profile(&name)?,
                     &t,
                     verbose,

@@ -240,6 +240,7 @@ mod tests {
         };
         adapter::version(&exe).unwrap();
         run(&["config", "init"]);
+        let doc = run(&["config", "read"]);
         std::fs::create_dir_all(root.join("Display2MQTT/sim")).unwrap();
         let lock = std::fs::File::create(root.join("Display2MQTT/sim/fixture.lock")).unwrap();
         lock.try_lock().unwrap();
@@ -255,7 +256,12 @@ mod tests {
         lock.unlock().unwrap();
         let mut asked = false;
         let _ = switch(
-            cmd(&adapter::Action::Switch("dp_only".into()).args()),
+            cmd(&adapter::Action::Switch {
+                profile: "dp_only".into(),
+                label: "DisplayPort only".into(),
+                revision: doc["revision"].as_str().unwrap().into(),
+            }
+            .args()),
             "dp_only",
             &|| {},
             |ticket| {
@@ -275,7 +281,12 @@ mod tests {
         run(&["profiles", "apply", "current"]);
         for keep in [false, true] {
             let result = switch(
-                cmd(&crate::adapter::Action::Switch("dp_only".into()).args()),
+                cmd(&crate::adapter::Action::Switch {
+                    profile: "dp_only".into(),
+                    label: "DisplayPort only".into(),
+                    revision: doc["revision"].as_str().unwrap().into(),
+                }
+                .args()),
                 "dp_only",
                 &|| {},
                 |ticket| {

@@ -78,12 +78,19 @@ export component Preview inherits Window {
     in property <bool> needs-setup;
     in property <bool> attention;
     in property <string> current;
+    in property <bool> can-switch;
+    in property <string> short-current;
+    property <string> full-heading: ready ? Words.ready : first-page ? Words.label-displays : current;
+    measure := Text { visible: false; text: root.full-heading; font-size: root.compact ? 16px : 25px; font-weight: 600; }
+    out property <string> heading: !ready && !first-page && measure.preferred-width > (compact ? 175px : 650px) ? short-current : full-heading;
     in property <string> connection;
     in property <string> message;
     in property <string> quit-label;
     in property <string> exit-note;
     in property <string> control;
     in property <[string]> profiles;
+    in property <[string]> profile-keys;
+    in property <string> current-key;
     in property <bool> busy;
     in property <bool> extending;
     in property <bool> can-control;
@@ -115,6 +122,7 @@ export component Preview inherits Window {
     copy-timer := Timer { interval: 3s; running: root.copy-state!=""; triggered => { root.copy-state=""; } }
     changed page => { if self.page!="home" { self.copy-state=""; } }
     in property <string> edit-name;
+    in property <string> automation-name;
     in property <string> original;
     in-out property <length> broker-offset;
     in property <bool> editing;
@@ -413,7 +421,7 @@ export component Preview inherits Window {
                                 broker.content-y = broker.visible-height - parent.height - parent.y;
                             }
                         }
-                        toggle => { root.perform("allow",name); } }
+                        toggle => { root.perform("allow",root.profile-keys[i]); } }
                 }
             }
             if !root.setup: Rectangle {
@@ -440,16 +448,17 @@ export component Preview inherits Window {
                 Text { x: 0px; y: title.y + title.height + 3px; text: root.details[i]; color: root.quiet; font-size: 13px; }
                 for label[j] in [Words.tryit,Words.rename,Words.delete]: Choice {
                     visible: !root.setup || (j!=2 && (j!=0 || root.profiles.length>1));
-                    x: (root.setup ? 444px : 350px) + j*96px; width: 88px; label: label; dark: root.dark; enabled: self.visible && !root.locked;
+                    x: (root.setup ? 444px : 350px) + j*96px; width: 88px; label: label; dark: root.dark; enabled: self.visible && !root.locked && (j!=0 || root.can-switch);
                     accessible-label: label + ", " + name;
                     focused => { layouts.reveal(parent.y); }
-                    activate => { root.perform(j==0 ? "profile" : j==1 ? "rename" : "delete",name); }
+                    activate => { root.perform(j==0 ? "profile" : j==1 ? "rename" : "delete",root.profile-keys[i]); }
                 }
             }
         }
         if root.manage && !listing: Rectangle {
             x: 0px; y: 122px; width: 620px; height: 156px;
             Text { x: 0px; y: 0px; width: parent.width; text: root.original; wrap: char-wrap; color: root.ink; font-weight: 600; }
+            if root.edit-mode!="delete": Text { x: 145px; y: 110px; width: 465px; text: Words.automation-name + root.automation-name; wrap: char-wrap; font-size: 13px; color: root.quiet; }
             if root.edit-mode!="delete": Text { x: 0px; y: 72px; text: Words.name; color: root.quiet; }
             if root.edit-mode!="delete": Field { x: 145px; y: 63px; width: 465px; label: Words.name; dark: root.dark; initial: root.edit-name;
                 enabled: !root.locked; edited(v) => { root.perform("name",v); } }
@@ -504,7 +513,7 @@ export component Preview inherits Window {
     if !about && !logging && !home && !startup && !manage: Rectangle {
         x: root.compact ? 17px : 239px; width: root.compact ? 302px : 656px;
         Text { x: 0px; y: root.compact ? 18px : 28px; width: root.compact ? 175px : 650px;
-            accessible-role: text; accessible-label: self.text; text: root.ready ? Words.ready : root.first-page ? Words.label-displays : root.current; overflow: elide; color: root.ink; font-size: root.compact ? 16px : 25px; font-weight: 600; }
+            accessible-role: text; accessible-label: root.full-heading; text: root.heading; color: root.ink; font-size: root.compact ? 16px : 25px; font-weight: 600; }
         if root.compact: Text { x: parent.width - self.width; y: 21px;
             text: root.connected ? Words.connected : root.connection;
             color: root.connected ? root.good : root.quiet; font-size: 13px; }
@@ -618,8 +627,8 @@ export component Preview inherits Window {
                 }
                 label: name; panel-row: root.compact; card: !root.compact;
                 glyph: root.compact ? "" : root.screen; detail: root.compact ? "" : root.details[i];
-                enabled: !root.busy; dark: root.dark; selected: name == root.current;
-                activate => { root.perform("profile",name); }
+                enabled: root.can-switch && !root.busy; dark: root.dark; selected: root.profile-keys[i] == root.current-key;
+                activate => { root.perform("profile",root.profile-keys[i]); }
             }
         }
         if root.profiles.length == 0 && !root.compact && !root.setup: Text { x: 0px; y: root.height - 158px; width: parent.width; wrap: word-wrap; color: root.quiet;

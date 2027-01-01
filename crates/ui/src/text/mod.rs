@@ -67,6 +67,11 @@ pub const SETUP_HELP: &str = "Open Settings to set up your displays.";
 pub const PAUSED_REGISTERED: &str = "Paused until you resume or sign in again.";
 pub const PAUSED_UNREGISTERED: &str = "Paused until you resume. Start at sign-in is off.";
 pub const NO_BROKER: &str = "Set up a broker to enable Home Assistant control.";
+pub const SWITCH_CHANGED: &str = "Settings changed, so choose the layout again.";
+pub const CAPTURE_CHANGED: &str = "Layout saved. Settings changed afterwards.";
+pub fn saved_layout(name: &str) -> String {
+    format!("Saved: {name}")
+}
 pub const CUSTOM_LAYOUT: &str = "Custom layout";
 pub const PAUSE: &str = "Pause Home Assistant control";
 pub const RESUME: &str = "Resume Home Assistant control";
@@ -205,7 +210,8 @@ pub const RESTART_RETRY: &str = "Settings saved. Couldn’t start Home Assistant
 pub const SAVED: &str = "Changes saved.";
 pub const SAVED_WARNING: &str = "Saved with a warning. Check the settings file.";
 pub const NAME_TAKEN: &str = "That profile already exists. Choose another name.";
-pub const CHECK_NAME: &str = "Use a short, unique profile name.";
+pub const CHECK_NAME: &str =
+    "Use up to 64 bytes. Try letters, numbers and single spaces between words.";
 pub const DEVICE_HELP: &str = "Use up to 64 lowercase letters, numbers, dashes or underscores.";
 pub const CHECK_HOST: &str = "Enter the broker address.";
 pub const CHECK_PORT: &str = "Enter a port from 1 to 65535.";
@@ -254,4 +260,16 @@ pub fn panic_message(payload: Option<&str>) -> &'static str {
         .copied()
         .find(|&s| Some(s) == payload)
         .unwrap_or("message withheld")
+}
+
+pub fn only(technology: &str) -> String {
+    format!("{technology} only")
+}
+
+pub fn layout_name(number: usize) -> String {
+    if number == 1 {
+        "My layout".into()
+    } else {
+        format!("My layout {number}")
+    }
 }

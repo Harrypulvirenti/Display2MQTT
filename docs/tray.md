@@ -4,6 +4,8 @@
 
 Click the icon beside the clock for the small panel.
 Right-click for the menu. Choose **Settings** to open the full window.
+The panel, menu and **Keep this layout?** question use the name you set in
+[Manage profiles](guide.md#save-or-change-a-layout). Without one they show the automation name.
 
 ## Read the icon
 

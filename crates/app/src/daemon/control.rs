@@ -144,6 +144,9 @@ fn status_report(v: Value) -> Report {
         ),
         json!({}),
     );
+    if let Some(token) = v["runtime_revision"].as_str() {
+        r.data["runtime_revision"] = json!(token);
+    }
     r.data["config_revision"] = json!(v["config_revision"].as_str());
     for key in [
         "running",

@@ -77,6 +77,7 @@ technology = "hdmi"
 hardware_id = "ABC1235"
 
 [profiles.gaming]
+display_name = "DisplayPort only" # optional local label
 unattended = true                 # may be applied over MQTT
 off = ["kvm_hdmi"]                # these must end up inactive
 other_displays = "refuse"         # refuse (default) | keep | off
@@ -96,7 +97,11 @@ refresh = "144"                   # "144", "59.94" or "60000/1001"
   the present origin if that output was off). If they would overlap a named one, the change is refused: name
   them in `on` instead. Explicit positions only arrange the named outputs among themselves.
 - An alias is 1 to 64 characters of `[A-Za-z0-9_-]`, because it becomes part of Home Assistant ids. A profile name is
-  1 to 64 bytes of visible text without leading or trailing spaces.
+  1 to 64 bytes of visible text without leading or trailing spaces. This key is the automation name.
+- The tray and window show `display_name` when present and the key otherwise. Only explicit labels are
+  checked against all other keys and labels after lowercasing. Existing case-distinct keys stay valid.
+  See [layout names](cli.md#layout-names) for the character rules. Labels play no part in planning,
+  profile matching, MQTT approval, discovery or command handling.
 - Exactly one primary, at least one `on`, no alias in both lists, no overlap of desktops.
 - Refresh rates are rationals. Matching a request against a reported rate tolerates the usual
   representations of one rate (`143.999` for `144`), never a different one (`59.94` and `60` differ).
@@ -271,10 +276,10 @@ one, and `restore --extend` turns every output on without needing any file.
 display2mqtt doctor [--json]
 display2mqtt displays list [--json]
 display2mqtt status [--json]
-display2mqtt profiles list | capture NAME | validate NAME
+display2mqtt profiles list | capture NAME [--display-name LABEL] | validate NAME
 display2mqtt profiles rename NAME NEW_NAME | delete NAME
 display2mqtt profiles allow-mqtt NAME (--enable | --disable)
-display2mqtt profiles apply NAME [--dry-run | --temporary SECS | --confirm SECS [--progress]]
+display2mqtt profiles apply NAME [--revision TOKEN] [--dry-run | --temporary SECS | --confirm SECS [--progress]]
 display2mqtt restore [--known-good | --extend]
 display2mqtt config init | validate | path
 display2mqtt config read | write | set-password | clear-password
@@ -298,6 +303,15 @@ the shared lock keeps them apart, and the daemon notices the change through its 
 | 7 | change failed and recovery failed |
 | 8 | this session cannot change displays |
 | 9 | another transition is running |
+
+The window and tray send the exact file `revision` from `config read` with each profile switch.
+With `--revision`, the CLI checks and parses one read before recovery or display validation.
+A mismatch returns `config_changed`. The UI reloads settings even if the daemon revision is
+unchanged and waits for another choice. Without the option, apply retains its usual read after recovery.
+
+The JSON response to `profiles capture` includes the `revision` of the bytes published. The window
+checks that revision on read-back and before restarting background control. A later edit causes a
+reload without an automatic restart.
 
 JSON output has `schema_version`. Messages go to stderr, results to stdout.
 

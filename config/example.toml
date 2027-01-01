@@ -13,6 +13,7 @@ hardware_id = "ABC1235"
 # The PC's own cable to the monitor, at full speed.
 [profiles.gaming]
 unattended = true                # may be applied over MQTT
+display_name = "DisplayPort only" # optional name shown on this PC
 off = ["kvm_hdmi"]
 other_displays = "refuse"        # an active display named nowhere stops the change
 
@@ -25,6 +26,7 @@ refresh = "144"
 # The cable through the KVM, so that the monitor can leave the direct input.
 [profiles.kvm]
 unattended = true
+display_name = "HDMI only"
 off = ["direct_dp"]
 other_displays = "refuse"
 

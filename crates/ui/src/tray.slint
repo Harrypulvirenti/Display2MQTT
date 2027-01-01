@@ -1,10 +1,13 @@
 export component Tray inherits SystemTrayIcon {
     in property <string> current;
+    in property <bool> can-switch;
     in property <string> connection;
     in property <string> message;
     in property <string> quit-label;
     in property <string> control;
     in property <[string]> profiles;
+    in property <[string]> profile-keys;
+    in property <string> current-key;
     in property <bool> busy;
     in property <bool> extending;
     in property <bool> can-control;
@@ -24,9 +27,9 @@ export component Tray inherits SystemTrayIcon {
         if root.message != "": MenuItem { title: root.message; enabled: false; }
         Menu {
             title: Words.switch-profile;
-            for name in root.profiles: MenuItem {
-                title: name; enabled: !root.busy; checked: name == root.current;
-                activated => { root.perform("profile",name); }
+            for name[i] in root.profiles: MenuItem {
+                title: name; enabled: root.can-switch && !root.busy; checked: root.profile-keys[i] == root.current-key;
+                activated => { root.perform("profile",root.profile-keys[i]); }
             }
         }
         MenuItem { title: Words.turn-all-displays-on; enabled: !root.extending; activated => { root.perform("extend",""); } }

@@ -9,6 +9,13 @@ use std::{
 };
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
+pub fn profile_title(c: &Config, key: &str) -> String {
+    match c.profiles[key].display_name.as_deref() {
+        Some(label) if label != key => format!("{key} — {label}"),
+        _ => key.to_owned(),
+    }
+}
+
 fn invalid(e: ConfigError) -> Problem {
     error(3, e.0)
 }
@@ -294,6 +301,7 @@ pub fn capture(
     path: &Path,
     t: &Topology,
     target: Option<ProfileName>,
+    display_name: Option<&str>,
     force: bool,
     dry_run: bool,
 ) -> Result<Report, Problem> {
@@ -359,7 +367,25 @@ pub fn capture(
     }
     let name = target.as_ref().map_or("current", ProfileName::as_str);
     add_profile(&mut doc, name, &outputs, None, force, &mut warnings)?;
+    if let Some(label) = display_name {
+        update(
+            doc["profiles"][name].as_table_mut().unwrap(),
+            "display_name",
+            value(label),
+        );
+    }
     if target.is_none() {
+        let title = if outputs.iter().all(|(_, o)| o.active.is_some())
+            && outputs.len() == c.displays.len()
+        {
+            "All displays"
+        } else {
+            "Active displays"
+        };
+        let mut proposals = Vec::new();
+        if !c.profiles.contains_key(name) {
+            proposals.push((name.to_owned(), title.to_owned()));
+        }
         for (alias, o) in &outputs {
             if o.active.is_some() {
                 add_profile(
@@ -370,6 +396,49 @@ pub fn capture(
                     force,
                     &mut warnings,
                 )?;
+                let key = format!("{alias}_only");
+                if !c.profiles.contains_key(key.as_str()) {
+                    let tech = o.identity.technology;
+                    let kind = match tech {
+                        Technology::DisplayPort => "DisplayPort",
+                        Technology::Hdmi => "HDMI",
+                        Technology::Dvi => "DVI",
+                        Technology::Vga => "VGA",
+                        Technology::Internal => "Internal",
+                        _ => alias,
+                    };
+                    let distinct = outputs
+                        .iter()
+                        .filter(|(_, other)| other.identity.technology == tech)
+                        .count()
+                        == 1;
+                    let label = if distinct { kind } else { alias };
+                    proposals.push((key, format!("{label} only")));
+                }
+            }
+        }
+        let profiles = section(&mut doc, "profiles")?;
+        let mut used = std::collections::HashSet::new();
+        for (key, profile) in profiles.iter() {
+            used.insert(key.to_lowercase());
+            if let Some(label) = profile.get("display_name").and_then(Item::as_str) {
+                used.insert(label.to_lowercase());
+            }
+        }
+        for (key, base) in proposals {
+            // Generated titles and aliases are ASCII. Reserve room for the suffix.
+            for number in 1.. {
+                let suffix = if number == 1 {
+                    String::new()
+                } else {
+                    format!(" {number}")
+                };
+                let stem = &base[..base.len().min(64 - suffix.len())];
+                let label = format!("{}{suffix}", stem.trim_end());
+                if used.insert(label.to_lowercase()) {
+                    profiles[&key]["display_name"] = value(label);
+                    break;
+                }
             }
         }
     }
@@ -408,6 +477,9 @@ pub fn capture(
         diagnostic(w);
     }
     let mut data = json!({"profile":name,"path":path.to_string_lossy(),"warnings":warnings});
+    if target.is_some() {
+        data["revision"] = json!(settings::revision(&text));
+    }
     if previously_allowed {
         data["previously_allowed"] = json!(true);
     }

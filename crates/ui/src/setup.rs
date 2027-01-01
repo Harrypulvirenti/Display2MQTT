@@ -1,4 +1,4 @@
-//! Setup only owns navigation and the names of newly captured layouts.
+//! Setup navigation and local name proposals.
 use crate::{
     adapter::{INVALID, Response},
     status::{self, Settings, Snapshot},
@@ -50,6 +50,89 @@ pub fn shared_count(s: &Snapshot) -> usize {
         .count()
 }
 
+fn allowed(c: char) -> bool {
+    " -_.,()+'/&".contains(c) || c.is_alphanumeric() && c.escape_debug().next() == Some(c)
+}
+
+// Give feedback before starting a capture. The CLI validates the final file.
+pub fn valid_name(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.trim() == s && !s.contains("  ") && s.chars().all(allowed)
+}
+
+pub fn proposal(doc: &Value, key: &str) -> String {
+    let settings = &doc["settings"];
+    let profile = &settings["profiles"][key];
+    if let Some(label) = profile["display_name"].as_str() {
+        return label.into();
+    }
+    let Some(rules) = settings["displays"].as_object() else {
+        return key.into();
+    };
+    let Some(on) = profile["on"].as_array() else {
+        return key.into();
+    };
+    if profile["other_displays"] == "keep" {
+        return key.into();
+    }
+    match on.as_slice() {
+        [one] => {
+            let tech = status::technology(
+                &settings["displays"][one["display"].as_str().unwrap_or_default()],
+            );
+            if tech != DISPLAY
+                && rules
+                    .values()
+                    .filter(|r| status::technology(r) == tech)
+                    .count()
+                    == 1
+            {
+                return only(tech);
+            }
+        }
+        _ if !on.is_empty() && on.len() == rules.len() => return ALL_DISPLAYS.into(),
+        _ => (),
+    }
+    key.into()
+}
+
+pub fn taken(doc: &Value, candidate: &str) -> bool {
+    let folded = candidate.to_lowercase();
+    doc["settings"]["profiles"]
+        .as_object()
+        .is_some_and(|profiles| {
+            profiles.keys().any(|key| {
+                key.to_lowercase() == folded || status::shown(doc, key).to_lowercase() == folded
+            })
+        })
+}
+
+pub fn new_name(doc: &Value) -> String {
+    (1..)
+        .map(layout_name)
+        .find(|name| !taken(doc, name))
+        .unwrap()
+}
+
+pub fn automation_name(doc: &Value, name: &str) -> String {
+    let parts = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let mut base = parts.join("_").to_ascii_lowercase();
+    if base.is_empty() {
+        base = "layout".into()
+    }
+    base.truncate(64);
+    let mut key = base.clone();
+    let mut n = 2;
+    while taken(doc, &key) {
+        let suffix = format!("_{n}");
+        key = format!("{}{suffix}", &base[..base.len().min(64 - suffix.len())]);
+        n += 1;
+    }
+    key
+}
+
 // Use the CLI's actual capture and its identities. Never pair two inventories by index.
 pub fn suggestions(mut doc: Value, rows: &[Value]) -> Response<Value> {
     if doc.get("revision") != Some(&Value::Null) {
@@ -83,25 +166,28 @@ pub fn suggestions(mut doc: Value, rows: &[Value]) -> Response<Value> {
             .filter(|r| status::technology(r) == tech)
             .count()
             > 1;
-        let name = if duplicate && matches.next().is_none() {
+        if !duplicate {
+            choices.push((alias.to_owned(), only(tech)));
+            continue;
+        }
+        let name = if matches.next().is_none() {
             row["name"].as_str().unwrap_or("").trim()
-        } else if duplicate {
-            ""
         } else {
-            tech
+            ""
         };
-        let label: String = name.chars().filter(|c| !c.is_control()).collect();
-        let label = label.trim();
+        let label: String = name.chars().filter(|c| allowed(*c)).collect();
+        let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
         let label = &label[..label.floor_char_boundary(64)];
         choices.push((alias.to_owned(), label.trim().to_owned()));
     }
     let mut names = vec![];
     let mut selected = json!({});
-    let mut add = |name: &str, mut profile: Value| -> Response<()> {
+    let mut add = |name: &str, label: &str, mut profile: Value| -> Response<()> {
         if !profile.is_object() {
             return Err(INVALID);
         }
         profile["unattended"] = false.into();
+        profile["display_name"] = json!(label);
         selected[name] = profile;
         names.push(name.to_owned());
         Ok(())
@@ -116,17 +202,27 @@ pub fn suggestions(mut doc: Value, rows: &[Value]) -> Response<Value> {
     } else {
         ALL_DISPLAYS
     };
-    add(title, profiles["current"].take())?;
+    add("current", title, profiles["current"].take())?;
     if !single {
         for (alias, name) in &choices {
             let label = name.as_str();
             if label.is_empty()
-                || label == title
-                || choices.iter().filter(|(_, n)| n == label).count() != 1
+                || label.to_lowercase() == title.to_lowercase()
+                || profiles
+                    .as_object()
+                    .ok_or(INVALID)?
+                    .keys()
+                    .any(|k| k.to_lowercase() == label.to_lowercase())
+                || choices
+                    .iter()
+                    .filter(|(_, n)| n.to_lowercase() == label.to_lowercase())
+                    .count()
+                    != 1
             {
                 continue;
             }
-            add(label, profiles[format!("{alias}_only")].take())?;
+            let key = format!("{alias}_only");
+            add(&key, label, profiles[&key].take())?;
         }
     }
     settings.insert("profiles".into(), selected);
@@ -148,8 +244,8 @@ mod tests {
         rows[0]["technology"] = json!("hdmi");
         rows[0]["name"] = json!(format!("\u{0}   {}\n", "画".repeat(32)));
         assert_eq!(
-            suggestions(doc, &rows).unwrap()["profile_order"],
-            json!(["All displays", "画".repeat(21), "Panel 2"])
+            suggestions(doc, &rows).unwrap()["settings"]["profiles"]["dp_only"]["display_name"],
+            json!("画".repeat(21))
         );
     }
 
@@ -162,23 +258,23 @@ mod tests {
         let result = suggestions(doc.clone(), &rows).unwrap();
         assert_eq!(
             result["profile_order"],
-            json!(["All displays", "DisplayPort", "HDMI"])
+            json!(["current", "dp_only", "hdmi_only"])
         );
         assert_eq!(
-            result["settings"]["profiles"]["DisplayPort"],
+            result["settings"]["profiles"]["dp_only"],
             doc["settings"]["profiles"]["dp_only"]
         );
         doc["settings"]["displays"]["dp"]["technology"] = json!("hdmi");
         rows[0]["technology"] = json!("hdmi");
         rows.reverse();
         assert_eq!(
-            suggestions(doc.clone(), &rows).unwrap()["profile_order"],
-            json!(["All displays", "Panel 1", "Panel 2"])
+            suggestions(doc.clone(), &rows).unwrap()["settings"]["profiles"]["hdmi_only"]["display_name"],
+            json!("Panel 2")
         );
         rows[1]["name"] = rows[0]["name"].clone();
         assert_eq!(
             suggestions(doc.clone(), &rows).unwrap()["profile_order"],
-            json!(["All displays"])
+            json!(["current"])
         );
         doc["settings"]["profiles"]["current"] = doc["settings"]["profiles"]["dp_only"].clone();
         doc["settings"]["profiles"]

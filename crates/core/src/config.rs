@@ -39,6 +39,17 @@ name!(
     "profile requires 1-64 bytes without controls or surrounding whitespace"
 );
 
+fn valid_display_name(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.trim() == s
+        && !s.contains("  ")
+        && s.chars().all(|c| {
+            // Some invisible fillers and combining marks are alphabetic. Rust
+            // escapes these even when is_alphanumeric accepts them.
+            " -_.,()+'/&".contains(c) || c.is_alphanumeric() && c.escape_debug().next() == Some(c)
+        })
+}
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DisplayRule {
@@ -75,6 +86,7 @@ pub struct ProfileOutput {
 }
 #[derive(Debug, Clone)]
 pub struct Profile {
+    pub display_name: Option<String>,
     pub on: Vec<ProfileOutput>,
     pub off: Vec<Alias>,
     pub unattended: bool,
@@ -231,7 +243,17 @@ impl<'a> Section<'a> {
         })
     }
     fn profile(&self, displays: &IndexMap<Alias, DisplayRule>) -> Result<Profile, ConfigError> {
-        self.check(&["on", "off", "unattended", "other_displays"])?;
+        self.check(&["on", "off", "unattended", "other_displays", "display_name"])?;
+        let display_name = self.optional::<String>("display_name", "use a readable name")?;
+        if display_name
+            .as_deref()
+            .is_some_and(|s| !valid_display_name(s))
+        {
+            return Err(self.error(
+                "display_name",
+                "use 1-64 bytes with single internal spaces and permitted characters",
+            ));
+        }
         let entries = self
             .table
             .get("on")
@@ -265,6 +287,7 @@ impl<'a> Section<'a> {
             off.push(alias);
         }
         let profile = Profile {
+            display_name,
             on,
             off,
             unattended: self.flag("unattended")?,
@@ -412,11 +435,26 @@ impl Config {
         let mut profiles = IndexMap::new();
         if table.contains_key("profiles") {
             let entries = root.child("profiles")?;
+            // Reserve every key, including legacy keys differing only in case.
+            let mut owners = std::collections::HashMap::new();
             for key in entries.table.keys() {
-                profiles.insert(
-                    ProfileName::new(key)?,
-                    entries.child(key)?.profile(&displays)?,
-                );
+                owners
+                    .entry(key.to_lowercase())
+                    .and_modify(|owner| *owner = None)
+                    .or_insert(Some(key));
+            }
+            for key in entries.table.keys() {
+                let profile = entries.child(key)?.profile(&displays)?;
+                if let Some(label) = &profile.display_name
+                    && owners
+                        .insert(label.to_lowercase(), Some(key))
+                        .is_some_and(|owner| owner != Some(key))
+                {
+                    return Err(entries
+                        .child(key)?
+                        .error("display_name", "choose a unique name"));
+                }
+                profiles.insert(ProfileName::new(key)?, profile);
             }
         }
         if profiles.values().filter(|p| p.unattended).count() > 128 {

@@ -96,16 +96,24 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         verified: true,
         registered: Some(true),
         mqtt: true,
-        settings: crate::status::Settings::Loaded(std::sync::Arc::new(
-            json!({"settings":{"profiles":{"PC only":{"unattended":true}}},"effective_mqtt":{"host":"broker.example","username":"desktop","port":8883,"tls":true,"device_id":"my-pc"},"password_stored":true}),
-        )),
-        current: Some("PC only".into()),
+        settings: crate::status::Settings::Loaded(std::sync::Arc::new(json!({
+            "revision":"opaque",
+            "settings":{"profiles":{
+                "dp_only":{"unattended":true,"display_name":"DisplayPort only"},
+                "hdmi_only":{"display_name":"HDMI only"},
+                "current":{"display_name":"All displays"}
+            }},
+            "effective_mqtt":{"host":"broker.example","username":"desktop","port":8883,"tls":true,"device_id":"my-pc"},
+            "password_stored":true
+        }))),
+        config_revision: Some("opaque".into()),
+        current: Some("dp_only".into()),
         details: vec![
             "DisplayPort, 144 Hz".into(),
             "HDMI, 85 Hz".into(),
             "All displays on".into(),
         ],
-        profiles: vec!["PC only".into(), "Other computer".into(), "Both".into()],
+        profiles: vec!["dp_only".into(), "hdmi_only".into(), "current".into()],
         path: Some(r"C:\Example\config.toml".into()),
         displays: example(),
         ..Snapshot::default()
@@ -231,9 +239,9 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         let mut s = base.clone();
         let mut msg = "";
         if name.starts_with("setup-") {
-            s.profiles = vec!["All displays".into(), "DisplayPort".into(), "HDMI".into()];
+            s.profiles.rotate_right(1);
             s.details.rotate_right(1);
-            s.current = Some("All displays".into());
+            s.current = Some("current".into());
             s.displays[0]["name"] = json!("Studio");
             s.displays[1]["name"] = json!("Office");
             if name != "setup-active" && name != "setup-single" {
@@ -259,7 +267,8 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
             if name == "setup-ready"
                 && let crate::status::Settings::Loaded(doc) = &mut s.settings
             {
-                std::sync::Arc::make_mut(doc)["settings"] = json!({"profiles":{"DisplayPort":{"unattended":true},"All displays":{"unattended":true}}});
+                std::sync::Arc::make_mut(doc)["settings"]["profiles"]["current"]["unattended"] =
+                    json!(true);
             }
             if matches!(name, "setup-displays" | "setup-active") {
                 s.settings = crate::status::Settings::Missing;
@@ -393,8 +402,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                     "A very long profile name for a desk with six studio displays".into();
             }
             "many" => {
-                s.profiles[0] =
-                    "A very long profile name for a desk with six studio displays".into();
+                s.profiles[0] = format!("{}Z", "W".repeat(63));
                 s.current = Some(s.profiles[0].clone());
                 s.profiles.extend((4..=9).map(|i| format!("Layout {i}")));
                 s.details.resize(9, "HDMI, 60 Hz".into());
@@ -404,7 +412,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "both" => {
-                s.current = Some("Both".into());
+                s.current = Some("current".into());
                 s.displays[1] = json!({"technology":"hdmi","active":true,"mode":{"refresh":[60000,1001],"resolution":{"width":1920,"height":1080}}});
             }
             "busy" => msg = adapter::problem(9),
@@ -579,25 +587,16 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         let d = std::sync::Arc::make_mut(doc);
                         d["revision"] = json!("picture");
                         d["profile_order"] = json!(sample.profiles);
-                        d["settings"] = json!({"mqtt":d["effective_mqtt"],"profiles":{"PC only":{"unattended":true},"Other computer":{"unattended":true},"Both":{}}});
-                    }
-                    if !stage.is_empty()
-                        && let crate::status::Settings::Loaded(doc) = &mut sample.settings
-                    {
-                        std::sync::Arc::make_mut(doc)["settings"]["profiles"] =
-                            json!({"All displays":{},"DisplayPort":{},"HDMI":{}});
-                    }
-                    if !sample.mqtt
-                        && let crate::status::Settings::Loaded(doc) = &mut sample.settings
-                    {
-                        let d = std::sync::Arc::make_mut(doc);
-                        d["effective_mqtt"] = json!(null);
-                        d["password_stored"] = json!(null);
-                        if *name == "setup-grants" {
-                            d["settings"]["profiles"] = json!({"DisplayPort":{"unattended":true},"HDMI":{"unattended":true},"All displays":{}});
-                        } else if stage.is_empty() {
-                            d["settings"]["profiles"] =
-                                json!({"PC only":{},"Other computer":{},"Both":{}});
+                        if sample.mqtt {
+                            d["settings"]["mqtt"] = d["effective_mqtt"].clone();
+                        } else {
+                            d["effective_mqtt"] = json!(null);
+                            d["password_stored"] = json!(null);
+                        }
+                        let grants = *name == "setup-grants" || stage.is_empty() && sample.mqtt;
+                        for key in &sample.profiles {
+                            d["settings"]["profiles"][key]["unattended"] =
+                                json!(grants && key != "current");
                         }
                     }
                     if let crate::status::Settings::Loaded(doc) = &mut sample.settings {
@@ -625,7 +624,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                     if page == "manage" {
                         e.mode = "manage";
                         if !name.starts_with("manage") {
-                            e.edit(name, if *name == "capture" { "" } else { "PC only" })
+                            e.edit(name, if *name == "capture" { "" } else { "dp_only" })
                         }
                     }
                     match *name {
@@ -657,7 +656,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         "home-conflict" | "setup-conflict" => e.failed(crate::text::CONFLICT),
                         "home-confirm" => {
-                            e.edit("allow", "Both");
+                            e.edit("allow", "current");
                             let _ =
                                 e.run("save", |_, _| Ok(json!({"code":"profile_mqtt_enabled"})));
                             e.failed(crate::text::CONFIRM_CHANGE);
@@ -817,7 +816,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         for seconds in [15, 1] {
             let w = question.create()?;
             w.set_property("dark", dark.into())?;
-            w.set_property("profile", view::text("Other computer"))?;
+            w.set_property("profile", view::text(base.label("hdmi_only")))?;
             w.set_property("seconds", seconds.into())?;
             w.show()?;
             frame(
@@ -826,6 +825,9 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                 &format!("tray-27/question-{seconds}-{theme}"),
             )?;
             if seconds == 15 {
+                w.set_property("profile", view::text(&format!("{}Z", "W".repeat(63))))?;
+                frame(100, (430, 215), &format!("tray-27/question-wide-{theme}"))?;
+                w.set_property("profile", view::text(base.label("hdmi_only")))?;
                 view::theme(&w, Some(contrast(dark)))?;
                 frame(
                     100,
@@ -865,7 +867,12 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             w.set_property(
                 "current",
-                view::text(s.current.as_deref().unwrap_or("Custom layout")),
+                view::text(
+                    s.current
+                        .as_deref()
+                        .map(|k| s.label(k))
+                        .unwrap_or("Custom layout"),
+                ),
             )?;
             w.set_property("registered", (s.registered == Some(true)).into())?;
             w.show()?;

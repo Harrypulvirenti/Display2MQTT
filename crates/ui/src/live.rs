@@ -137,10 +137,13 @@ impl App {
                     }
                     e.bind(w)?;
                     // A form normally puts a restart reminder ahead of the action message.
-                    if matches!(self.stage.get(), Stage::Access | Stage::Profiles)
-                        && s.needs_restart()
-                        && e.message.is_empty()
-                        && self.message.get() == crate::text::SAVED_WARNING
+                    if e.message.is_empty()
+                        && (matches!(
+                            self.message.get(),
+                            crate::text::SWITCH_CHANGED | crate::text::CAPTURE_CHANGED
+                        ) || matches!(self.stage.get(), Stage::Access | Stage::Profiles)
+                            && s.needs_restart()
+                            && self.message.get() == crate::text::SAVED_WARNING)
                     {
                         w.set_property("edit-message", w.get_property("message")?)?;
                     }
@@ -550,6 +553,11 @@ impl App {
                         .set(if saved { crate::text::SAVED } else { e.message });
                     return self.update();
                 }
+                if e.message == crate::text::CAPTURE_CHANGED {
+                    self.editor(false).take();
+                    self.message.set(e.message);
+                    return self.update();
+                }
                 if saved && e.mode == "home" && self.state.borrow().mqtt {
                     match self.stage.get() {
                         Stage::Broker => return self.go_with_message(Stage::Access, warning),
@@ -629,8 +637,11 @@ impl App {
                     self.stale_read.set(self.refreshing.get());
                     self.state.borrow_mut().registered = Some(*on);
                 }
-                if let Action::Switch(name) = &a {
+                if let Action::Switch { profile: name, .. } = &a {
                     self.answer(false);
+                    if result == Err(crate::text::SWITCH_CHANGED) {
+                        self.stale_read.set(self.refreshing.get());
+                    }
                     if !self.superseded.get()
                         && matches!(
                             result,
@@ -703,9 +714,9 @@ fn apply_edit(
             adapter::Deadline::ReadOnly,
         )
     };
-    let verify = |e: &Editor| {
+    let verify = |e: &Editor, mismatch| {
         if read(&["config", "read"])?.get("revision") != Some(e.revision()) {
-            return Err(CONFLICT);
+            return Err(mismatch);
         }
         Ok(())
     };
@@ -717,7 +728,7 @@ fn apply_edit(
     let mut restart = e.retry_start;
     if !restart {
         if id != "test" {
-            verify(e)?
+            verify(e, CONFLICT)?
         }
         let creating = e.mode == "init";
         if creating {
@@ -741,12 +752,8 @@ fn apply_edit(
         if creating {
             return Ok(());
         }
-        // Capture has no revision in its response. Pin the first read after
-        // capture and never replace that token on a restart retry.
         if e.mode == "capture" {
-            read(&["config", "read"])
-                .and_then(|doc| e.captured(&doc))
-                .map_err(|_| CAPTURE_RELOAD)?;
+            e.captured(&read(&["config", "read"]).map_err(|_| CAPTURE_RELOAD)?)?;
         }
     }
     if restart {
@@ -757,7 +764,14 @@ fn apply_edit(
             return Err(CONFLICT);
         }
         if running || e.start_attempted || e.first && e.mode == "home" {
-            verify(e)?;
+            verify(
+                e,
+                if e.mode == "capture" && id != "retry" {
+                    CAPTURE_CHANGED
+                } else {
+                    CONFLICT
+                },
+            )?;
             if cancelled.load(Ordering::Acquire) {
                 return Err(BUSY);
             }
@@ -824,16 +838,16 @@ fn execute(
     let slow = || {
         let _ = events.send(Event::Slow);
     };
-    if let Action::Switch(name) = a {
+    if let Action::Switch { profile, label, .. } = a {
         if cancelled.load(Ordering::Acquire) {
             return Err(crate::text::SWITCH_CANCELLED);
         }
         return crate::confirm::switch(
             adapter::command(&exe, p, &a.args()),
-            name,
+            profile,
             &slow,
             |ticket| {
-                let _ = events.send(Event::Ask(ticket, name.clone()));
+                let _ = events.send(Event::Ask(ticket, label.clone()));
             },
         );
     }

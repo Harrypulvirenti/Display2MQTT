@@ -41,9 +41,11 @@ fn main() {
             "--confirm",
             "15",
             "--progress",
+            "--revision",
+            token,
             "--",
             name @ ("Desk" | "Cable"),
-        ] => {
+        ] if !token.is_empty() => {
             println!(
                 r#"{{"schema_version":1,"event":"confirmation_required","profile":"{name}","remaining_ms":15000}}"#
             );
