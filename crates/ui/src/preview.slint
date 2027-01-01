@@ -78,6 +78,11 @@ export component Preview inherits Window {
     in property <bool> needs-setup;
     in property <bool> attention;
     in property <string> current;
+    in property <bool> can-switch;
+    in property <string> short-current;
+    property <string> full-heading: ready ? Words.ready : first-page ? Words.label-displays : current;
+    measure := Text { visible: false; text: root.full-heading; font-size: root.compact ? 16px : 25px; font-weight: 600; }
+    out property <string> heading: !ready && !first-page && measure.preferred-width > (compact ? 175px : 650px) ? short-current : full-heading;
     in property <string> connection;
     in property <string> message;
     in property <string> quit-label;
@@ -443,7 +448,7 @@ export component Preview inherits Window {
                 Text { x: 0px; y: title.y + title.height + 3px; text: root.details[i]; color: root.quiet; font-size: 13px; }
                 for label[j] in [Words.tryit,Words.rename,Words.delete]: Choice {
                     visible: !root.setup || (j!=2 && (j!=0 || root.profiles.length>1));
-                    x: (root.setup ? 444px : 350px) + j*96px; width: 88px; label: label; dark: root.dark; enabled: self.visible && !root.locked;
+                    x: (root.setup ? 444px : 350px) + j*96px; width: 88px; label: label; dark: root.dark; enabled: self.visible && !root.locked && (j!=0 || root.can-switch);
                     accessible-label: label + ", " + name;
                     focused => { layouts.reveal(parent.y); }
                     activate => { root.perform(j==0 ? "profile" : j==1 ? "rename" : "delete",root.profile-keys[i]); }
@@ -508,7 +513,7 @@ export component Preview inherits Window {
     if !about && !logging && !home && !startup && !manage: Rectangle {
         x: root.compact ? 17px : 239px; width: root.compact ? 302px : 656px;
         Text { x: 0px; y: root.compact ? 18px : 28px; width: root.compact ? 175px : 650px;
-            accessible-role: text; accessible-label: self.text; text: root.ready ? Words.ready : root.first-page ? Words.label-displays : root.current; overflow: elide; color: root.ink; font-size: root.compact ? 16px : 25px; font-weight: 600; }
+            accessible-role: text; accessible-label: root.full-heading; text: root.heading; color: root.ink; font-size: root.compact ? 16px : 25px; font-weight: 600; }
         if root.compact: Text { x: parent.width - self.width; y: 21px;
             text: root.connected ? Words.connected : root.connection;
             color: root.connected ? root.good : root.quiet; font-size: 13px; }
@@ -622,7 +627,7 @@ export component Preview inherits Window {
                 }
                 label: name; panel-row: root.compact; card: !root.compact;
                 glyph: root.compact ? "" : root.screen; detail: root.compact ? "" : root.details[i];
-                enabled: !root.busy; dark: root.dark; selected: root.profile-keys[i] == root.current-key;
+                enabled: root.can-switch && !root.busy; dark: root.dark; selected: root.profile-keys[i] == root.current-key;
                 activate => { root.perform("profile",root.profile-keys[i]); }
             }
         }

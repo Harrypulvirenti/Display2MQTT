@@ -279,7 +279,7 @@ display2mqtt status [--json]
 display2mqtt profiles list | capture NAME [--display-name LABEL] | validate NAME
 display2mqtt profiles rename NAME NEW_NAME | delete NAME
 display2mqtt profiles allow-mqtt NAME (--enable | --disable)
-display2mqtt profiles apply NAME [--dry-run | --temporary SECS | --confirm SECS [--progress]]
+display2mqtt profiles apply NAME [--revision TOKEN] [--dry-run | --temporary SECS | --confirm SECS [--progress]]
 display2mqtt restore [--known-good | --extend]
 display2mqtt config init | validate | path
 display2mqtt config read | write | set-password | clear-password
@@ -303,6 +303,15 @@ the shared lock keeps them apart, and the daemon notices the change through its 
 | 7 | change failed and recovery failed |
 | 8 | this session cannot change displays |
 | 9 | another transition is running |
+
+The window and tray send the exact file `revision` from `config read` with each profile switch.
+With `--revision`, the CLI checks and parses one read before recovery or display validation.
+A mismatch returns `config_changed`. The UI reloads settings even if the daemon revision is
+unchanged and waits for another choice. Without the option, apply retains its usual read after recovery.
+
+The JSON response to `profiles capture` includes the `revision` of the bytes published. The window
+checks that revision on read-back and before restarting background control. A later edit causes a
+reload without an automatic restart.
 
 JSON output has `schema_version`. Messages go to stderr, results to stdout.
 

@@ -11,6 +11,7 @@ pub fn action(s: &Snapshot, id: &str, name: &str) -> Option<Action> {
         "profile" if s.profiles.iter().any(|p| p == name) => Some(Action::Switch {
             profile: name.into(),
             label: s.label(name).into(),
+            revision: revision(s)?.into(),
         }),
         "pause" if s.running == Some(true) => Some(Action::Pause),
         "restart" if s.needs_restart() && s.mqtt => Some(Action::Resume),
@@ -20,6 +21,12 @@ pub fn action(s: &Snapshot, id: &str, name: &str) -> Option<Action> {
         }
         _ => None,
     }
+}
+fn revision(s: &Snapshot) -> Option<&str> {
+    let Settings::Loaded(doc) = &s.settings else {
+        return None;
+    };
+    doc["revision"].as_str().filter(|v| !v.is_empty())
 }
 pub fn quit_label(s: &Snapshot) -> &'static str {
     match s.running {
@@ -139,16 +146,18 @@ pub fn bind(
     } else {
         ""
     };
+    let saved;
+    let current = match s.current.as_deref().map(|key| s.label(key)) {
+        None => crate::text::CUSTOM_LAYOUT,
+        Some(label) if label.eq_ignore_ascii_case(crate::text::CUSTOM_LAYOUT) => {
+            saved = crate::text::saved_layout(label);
+            &saved
+        }
+        Some(label) => label,
+    };
     for (key, val) in [
-        (
-            "current",
-            text(
-                s.current
-                    .as_deref()
-                    .map(|key| s.label(key))
-                    .unwrap_or(crate::text::CUSTOM_LAYOUT),
-            ),
-        ),
+        ("current", text(current)),
+        ("can-switch", revision(s).is_some().into()),
         (
             "current-key",
             text(s.current.as_deref().unwrap_or_default()),
@@ -209,6 +218,22 @@ pub fn bind(
         w.set_property(key, val)?;
     }
     if preview {
+        let side = if w.get_property("compact")? == Value::Bool(true) {
+            4
+        } else {
+            11
+        };
+        let count = current.chars().count();
+        let short = if count > 2 * side + 1 {
+            format!(
+                "{}…{}",
+                current.chars().take(side).collect::<String>(),
+                current.chars().skip(count - side).collect::<String>()
+            )
+        } else {
+            current.to_owned()
+        };
+        w.set_property("short-current", text(&short))?;
         w.set_property(
             "shared-count",
             (crate::setup::shared_count(s) as i32).into(),
@@ -371,6 +396,8 @@ mod tests {
         assert!(quit_label(&s).contains("unknown"));
         assert_eq!(action(&s, "extend", ""), Some(Action::Extend));
         assert_eq!(action(&s, "profile", "Desk"), None);
+        s.profiles.push("Desk".into());
+        assert_eq!(action(&s, "profile", "Desk"), None);
         s.running = Some(true);
         s.connected = true;
         s.verified = true;
@@ -383,6 +410,48 @@ mod tests {
         s.connected = false;
         assert_eq!(indicator(&s), "offline");
         assert_eq!(action(&s, "pause", ""), None);
+    }
+    #[cfg(feature = "pictures")]
+    #[test]
+    fn review_headings() {
+        crate::pictures::headless();
+        for (source, name) in [(crate::TRAY, "Tray"), (crate::PREVIEW, "Preview")] {
+            let w = crate::compile(source)
+                .unwrap()
+                .component(name)
+                .unwrap()
+                .create()
+                .unwrap();
+            let mut s = Snapshot::default();
+            bind(&w, &s, "", false, false, None).unwrap();
+            let unmatched = w.get_property("current").unwrap();
+            s.current = Some("Custom layout".into());
+            bind(&w, &s, "", false, false, None).unwrap();
+            assert_ne!(unmatched, w.get_property("current").unwrap());
+        }
+    }
+    #[cfg(feature = "pictures")]
+    #[test]
+    fn review_wide_heading() {
+        crate::pictures::headless();
+        let w = crate::compile(crate::PREVIEW)
+            .unwrap()
+            .component("Preview")
+            .unwrap()
+            .create()
+            .unwrap();
+        let wide = format!("{}Z", "W".repeat(63));
+        let s = Snapshot {
+            current: Some(wide.clone()),
+            ..Default::default()
+        };
+        for compact in [true, false] {
+            w.set_property("compact", compact.into()).unwrap();
+            bind(&w, &s, "", false, false, None).unwrap();
+            assert_eq!(w.get_property("current").unwrap(), text(&wide));
+            let heading = SharedString::try_from(w.get_property("heading").unwrap()).unwrap();
+            assert!(heading.starts_with('W') && heading.contains('…') && heading.ends_with('Z'));
+        }
     }
     #[cfg(feature = "pictures")]
     #[test]

@@ -67,6 +67,11 @@ pub const SETUP_HELP: &str = "Open Settings to set up your displays.";
 pub const PAUSED_REGISTERED: &str = "Paused until you resume or sign in again.";
 pub const PAUSED_UNREGISTERED: &str = "Paused until you resume. Start at sign-in is off.";
 pub const NO_BROKER: &str = "Set up a broker to enable Home Assistant control.";
+pub const SWITCH_CHANGED: &str = "Settings changed, so choose the layout again.";
+pub const CAPTURE_CHANGED: &str = "Layout saved. Settings changed afterwards.";
+pub fn saved_layout(name: &str) -> String {
+    format!("Saved: {name}")
+}
 pub const CUSTOM_LAYOUT: &str = "Custom layout";
 pub const PAUSE: &str = "Pause Home Assistant control";
 pub const RESUME: &str = "Resume Home Assistant control";

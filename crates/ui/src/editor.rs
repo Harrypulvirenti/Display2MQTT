@@ -161,7 +161,10 @@ impl Editor {
         self.failed(reason);
     }
     pub fn failed(&mut self, reason: &'static str) {
-        self.conflict = matches!(reason, CONFLICT | CAPTURE_RELOAD | RESTORE_FAILED);
+        self.conflict = matches!(
+            reason,
+            CONFLICT | CAPTURE_CHANGED | CAPTURE_RELOAD | RESTORE_FAILED
+        );
         if self.conflict {
             self.choosing_port = false;
         }
@@ -332,13 +335,13 @@ impl Editor {
             self.doc["password_stored"] = doc["password_stored"].clone();
         }
     }
-    pub fn captured(&mut self, doc: &Value) -> Response<()> {
-        if doc["settings"]["profiles"][self.automation_name()]["display_name"] != self.name
-            || doc["revision"].as_str().is_none_or(str::is_empty)
-        {
-            return Err(CONFLICT);
+    pub fn captured(&self, doc: &Value) -> Response<()> {
+        if doc["revision"] != self.doc["revision"] {
+            return Err(CAPTURE_CHANGED);
         }
-        self.doc["revision"] = doc["revision"].clone();
+        if doc["settings"]["profiles"][self.automation_name()]["display_name"] != self.name {
+            return Err(CAPTURE_RELOAD);
+        }
         Ok(())
     }
     pub fn revision(&self) -> &Value {
@@ -758,9 +761,12 @@ impl Editor {
             self.warning = v["warnings"].as_array().is_some_and(|a| !a.is_empty())
                 || v["previously_allowed"] == true;
             if self.mode == "capture" {
-                if v["profile"] != self.automation_name() {
-                    return Err(INVALID);
+                if v["profile"] != self.automation_name()
+                    || v["revision"].as_str().is_none_or(str::is_empty)
+                {
+                    return Err(CAPTURE_RELOAD);
                 }
+                self.doc["revision"] = v["revision"].clone();
                 return Ok(true);
             }
             if !v["revision"].is_string() {
@@ -1032,7 +1038,7 @@ mod tests {
                 args,
                 ["profiles", "capture", "--display-name=Zoo +", "--", "zoo_2"]
             );
-            Ok(json!({"profile":"zoo_2"}))
+            Ok(json!({"profile":"zoo_2","revision":"published"}))
         })
         .unwrap();
     }

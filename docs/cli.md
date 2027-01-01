@@ -118,7 +118,10 @@ The profile key is the **automation name**. For example, setup can create `curre
 name, including its exact case, in commands. Logs and JSON profile references use that key too.
 
 For a new layout, run `display2mqtt profiles capture desk --display-name "My desk"`.
-Recapturing with `--force` keeps the existing label unless you supply another.
+The JSON answer includes `profile` (the key) and `revision` (a token for the exact settings text published).
+If a later `config read` returns a different revision, review the intervening changes before restarting
+background control. Recapturing with `--force` keeps the existing label unless you supply another.
+`config init` keeps existing labels and numbers new suggestions when a label or key is taken.
 To change the local label, use **Rename** in the window or edit `display_name` under
 `[profiles.desk]` in TOML. In JSON, edit `settings.profiles.desk.display_name` with
 `config read` and `config write`. Omitting the field from a complete write removes the label.
@@ -302,6 +305,12 @@ display2mqtt profiles apply dp_only --temporary 10
 display2mqtt profiles apply dp_only --confirm 15
 display2mqtt profiles apply dp_only
 ```
+
+Every form of `profiles apply` accepts `--revision TOKEN`. Use the `revision` from the
+`config read` that supplied the profile key. Even a label or comment edit invalidates it.
+A mismatch returns exit code 3 and JSON code `config_changed` before display validation or
+changes. Read the settings again and choose the layout again. Omit the option to apply
+without checking a revision.
 
 Validation and dry runs show the planned layout without applying it. Choose at most one test option.
 Times are positive whole seconds. A temporary switch stays in the foreground until its deadline

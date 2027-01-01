@@ -180,6 +180,65 @@ mod sim {
         assert_eq!(fs::read(path).unwrap(), before);
     }
     #[test]
+    fn review_apply_exact_revision() {
+        let c = Case::new();
+        c.init();
+        let token = c.run("config read", 0)["revision"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let apply = format!("profiles apply dp_only --revision {token}");
+        c.run(&format!("{apply} --dry-run"), 0);
+        fs::write(c.config(), c.text().replace("DisplayPort only", "Desk")).unwrap();
+        for flags in [
+            "",
+            " --dry-run",
+            " --confirm 15 --progress",
+            " --temporary 1",
+        ] {
+            assert_eq!(
+                c.run(&format!("{apply}{flags}"), 3)["code"],
+                "config_changed"
+            );
+        }
+        assert_eq!(c.run("status", 0)["profile"], "current");
+        let fresh = c.run("config read", 0)["revision"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        c.run(&format!("profiles apply dp_only --revision {fresh}"), 0);
+        for broken in [b"broken [".as_slice(), &[0xff]] {
+            fs::write(c.config(), broken).unwrap();
+            assert_eq!(c.run(&apply, 3)["code"], "config_changed");
+        }
+    }
+    #[test]
+    fn review_capture_revision() {
+        let c = Case::new();
+        c.init();
+        let r = c.run("profiles capture desk", 0);
+        assert_eq!(r["revision"], c.run("config read", 0)["revision"]);
+    }
+    #[test]
+    fn review_init_proposals() {
+        let c = Case::new();
+        c.init();
+        let original = c
+            .text()
+            .replace("hdmi_only", "HDMI ONLY 2")
+            .replace("profiles.HDMI ONLY 2", "profiles.\"HDMI ONLY 2\"")
+            .replace("HDMI only", "hDmi ONLY");
+        fs::write(c.config(), original).unwrap();
+        c.run("config validate", 0);
+        c.run("config init --force", 0);
+        let doc = c.run("config read", 0);
+        let profiles = &doc["settings"]["profiles"];
+        assert_eq!(profiles["HDMI ONLY 2"]["display_name"], "hDmi ONLY");
+        assert_eq!(profiles["hdmi_only"]["display_name"], "HDMI only 3");
+        c.run("config init --force", 0);
+        assert_eq!(c.run("config read", 0)["settings"]["profiles"], *profiles);
+    }
+    #[test]
     fn capture() {
         let c = Case::new();
         c.init();

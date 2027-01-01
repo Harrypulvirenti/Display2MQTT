@@ -403,6 +403,17 @@ fn checked_source(path: &Path, token: &Value) -> Result<(Option<fs::Metadata>, O
     Ok((meta, original))
 }
 
+pub fn apply_config(path: &Path, token: &str) -> std::result::Result<Config, Report> {
+    match load(path) {
+        Ok(Some(text)) if revision(&text) == token => {
+            Config::parse(&text).map_err(|e| Report::failure(super::invalid(e)))
+        }
+        Err(e) if e.0 == "config_io" => Err(e.report()),
+        // Missing or no longer UTF-8 cannot match a config read revision.
+        _ => Err(conflict()),
+    }
+}
+
 pub fn credential_config(path: &Path, token: &str) -> std::result::Result<Config, Report> {
     checked_source(path, &json!(token))
         .and_then(|(_, source)| parse(&source.ok_or_else(changed)?, None))

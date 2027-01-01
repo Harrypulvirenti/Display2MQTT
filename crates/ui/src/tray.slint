@@ -1,5 +1,6 @@
 export component Tray inherits SystemTrayIcon {
     in property <string> current;
+    in property <bool> can-switch;
     in property <string> connection;
     in property <string> message;
     in property <string> quit-label;
@@ -27,7 +28,7 @@ export component Tray inherits SystemTrayIcon {
         Menu {
             title: Words.switch-profile;
             for name[i] in root.profiles: MenuItem {
-                title: name; enabled: !root.busy; checked: root.profile-keys[i] == root.current-key;
+                title: name; enabled: root.can-switch && !root.busy; checked: root.profile-keys[i] == root.current-key;
                 activated => { root.perform("profile",root.profile-keys[i]); }
             }
         }

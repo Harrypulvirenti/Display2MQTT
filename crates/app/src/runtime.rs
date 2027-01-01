@@ -20,6 +20,7 @@ pub trait Device: DisplayBackend {
 pub enum Change {
     Apply {
         path: Result<PathBuf, Problem>,
+        pinned: Option<Box<Config>>,
         name: String,
         mode: ApplyMode,
         progress: bool,
@@ -296,18 +297,26 @@ impl Runtime {
                 diagnostic(&p.1);
             }
         }
-        let (path, name, m, progress) = match change {
+        let (c, name, m, progress) = match change {
             Change::Restore(restore) => {
                 return Ok(self.report(engine.restore(restore), verbose, None));
             }
             Change::Apply {
                 path,
+                pinned,
                 name,
                 mode,
                 progress,
-            } => (path?, name, mode, progress),
+            } => (
+                match pinned {
+                    Some(cfg) => *cfg,
+                    None => crate::config::load(&path?)?,
+                },
+                name,
+                mode,
+                progress,
+            ),
         };
-        let c = crate::config::load(&path)?;
         let result = engine.apply(&c, &crate::profile(&name)?, m);
         let initial_warning = result.scaling_warning();
         let mut result = if matches!(

@@ -118,6 +118,7 @@ exec ./sim "$@"
 #[test]
 fn emergency_withdraws_keep_before_closing_pipe() {
     let h = Harness::new();
+    h.read_setup();
     h.press("profile");
     h.until(5, || h.app.prompt.borrow().is_some());
     let pipe = h
@@ -139,6 +140,7 @@ fn emergency_withdraws_keep_before_closing_pipe() {
 #[test]
 fn emergency_retries_after_display_lock() {
     let h = Harness::new();
+    h.read_setup();
     h.press("profile");
     h.until(5, || h.app.prompt.borrow().is_some());
     let lock = fs::File::open(h.dir.path().join("Display2MQTT/sim/fixture.lock")).unwrap();
@@ -214,6 +216,7 @@ fn hung_child_allows_another_attempt() {
     let owner = crate::instance::claim(h.dir.path()).unwrap().unwrap();
     let hang = h.dir.path().join("hang");
     fs::write(&hang, "").unwrap();
+    h.read_setup();
     h.press("profile");
     h.until(5, || h.app.prompt.borrow().is_some());
     // Exercise the real deadline path without holding the simulator for 15 s.
@@ -476,6 +479,89 @@ fn close_discards_late_probe_even_after_reopening() {
     assert_eq!(new.get_property("edit-message").unwrap(), view::text(""));
 }
 
+#[test]
+fn capture_changed_before_read_or_restart() {
+    crate::pictures::headless();
+    for change_before_read in [true, false] {
+        let h = Harness::with_platform();
+        h.read_setup();
+        h.app.open("manage").unwrap();
+        h.click("capture", "");
+        h.click("name", "Saved");
+        let script = fs::read_to_string(&h.app.exe).unwrap().replace(
+            "exec ./sim",
+            r#"
+if [ "$5" = capture ]; then
+    ./sim "$@" || exit 1
+    if [ -f early ]; then echo '# later edit' >> "$3"; fi
+    exit 0
+fi
+if [ "$4" = daemon ] && [ "$5" = status ]; then
+    echo check >> checks
+    echo '# later edit' >> "$3"
+    printf '{"schema_version":1,"exit_code":0,"running":true,"config_path":"%s"}' "$3"
+    exit 0
+fi
+if [ "$5" = restart ]; then echo unexpected >> restarts; exit 1; fi
+exec ./sim"#,
+        );
+        if change_before_read {
+            fs::write(h.dir.path().join("early"), "").unwrap();
+        }
+        install_wrapper(&h.app.exe, &script);
+        h.step("save");
+        assert_eq!(
+            h.app.message.get(),
+            "Layout saved. Settings changed afterwards."
+        );
+        assert_eq!(h.app.state.borrow().label("saved"), "Saved");
+        assert_eq!(
+            h.app.window().unwrap().get_property("edit-mode").unwrap(),
+            view::text("manage")
+        );
+        assert_eq!(h.count("checks"), usize::from(!change_before_read));
+        assert_eq!(h.count("restarts"), 0);
+    }
+}
+#[test]
+fn review_stale_switch() {
+    let h = Harness::new();
+    let script = fs::read_to_string(&h.app.exe).unwrap().replace(
+        "exec ./sim",
+        r#"
+if [ "$2" = daemon ] && [ "$3" = status ]; then
+    printf '{"schema_version":1,"exit_code":0,"running":true,"started":true,"connected":false,"config_path":"%s/Display2MQTT/config.toml","config_revision":"unchanged"}' "$PWD"
+    exit 0
+fi
+if [ "$5" = apply ]; then echo switch >> switches; fi
+exec ./sim"#,
+    );
+    install_wrapper(&h.app.exe, &script);
+    h.read_setup();
+    assert_eq!(
+        h.app.state.borrow().config_revision.as_deref(),
+        Some("unchanged")
+    );
+    fs::write(
+        h.settings(),
+        fs::read_to_string(h.settings())
+            .unwrap()
+            .replace("DisplayPort only", "Desk"),
+    )
+    .unwrap();
+    h.app.refresh.set(false);
+    h.press("profile");
+    h.until(5, || !h.app.busy.get() || h.app.prompt.borrow().is_some());
+    assert!(h.app.prompt.borrow().is_none());
+    assert_eq!(
+        h.app.message.get(),
+        "Settings changed, so choose the layout again."
+    );
+    h.app.poll(&mut adapter::Poll::default(), 100);
+    h.until(5, || !h.app.refreshing.get());
+    assert_eq!(h.app.state.borrow().label("dp_only"), "Desk");
+    assert_eq!(h.count("switches"), 1);
+}
 #[test]
 fn capture_restart_retry_refuses_newer_settings() {
     let h = Harness::new();

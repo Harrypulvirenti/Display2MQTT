@@ -97,6 +97,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         registered: Some(true),
         mqtt: true,
         settings: crate::status::Settings::Loaded(std::sync::Arc::new(json!({
+            "revision":"opaque",
             "settings":{"profiles":{
                 "dp_only":{"unattended":true,"display_name":"DisplayPort only"},
                 "hdmi_only":{"display_name":"HDMI only"},
@@ -105,6 +106,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
             "effective_mqtt":{"host":"broker.example","username":"desktop","port":8883,"tls":true,"device_id":"my-pc"},
             "password_stored":true
         }))),
+        config_revision: Some("opaque".into()),
         current: Some("dp_only".into()),
         details: vec![
             "DisplayPort, 144 Hz".into(),
@@ -400,8 +402,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                     "A very long profile name for a desk with six studio displays".into();
             }
             "many" => {
-                s.profiles[0] =
-                    "A very long profile name for a desk with six studio displays".into();
+                s.profiles[0] = format!("{}Z", "W".repeat(63));
                 s.current = Some(s.profiles[0].clone());
                 s.profiles.extend((4..=9).map(|i| format!("Layout {i}")));
                 s.details.resize(9, "HDMI, 60 Hz".into());
@@ -824,6 +825,9 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                 &format!("tray-27/question-{seconds}-{theme}"),
             )?;
             if seconds == 15 {
+                w.set_property("profile", view::text(&format!("{}Z", "W".repeat(63))))?;
+                frame(100, (430, 215), &format!("tray-27/question-wide-{theme}"))?;
+                w.set_property("profile", view::text(base.label("hdmi_only")))?;
                 view::theme(&w, Some(contrast(dark)))?;
                 frame(
                     100,

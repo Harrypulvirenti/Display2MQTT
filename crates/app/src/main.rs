@@ -179,6 +179,9 @@ enum Profiles {
     /// Save a verified layout unless a test option is given
     Apply {
         name: String,
+        /// Require the settings revision returned by config read
+        #[arg(long, value_name = "TOKEN")]
+        revision: Option<String>,
         /// Validate without changing displays
         #[arg(long,conflicts_with_all=["temporary","confirm"])]
         dry_run: bool,
@@ -400,6 +403,20 @@ fn run(cli: Cli) -> Result<Report, Problem> {
     {
         return Err(error(2, "--progress requires --json and --confirm."));
     }
+    // A stale request must not even trigger startup recovery. Keep the
+    // parsed snapshot so validation and application cannot reopen the file.
+    let pinned = if let Profiles(self::Profiles::Apply {
+        revision: Some(token),
+        ..
+    }) = &cli.command
+    {
+        match settings::apply_config(&path()?, token) {
+            Ok(cfg) => Some(Box::new(cfg)),
+            Err(report) => return Ok(report),
+        }
+    } else {
+        None
+    };
     let changes = matches!(
         cli.command,
         Restore { .. } | Profiles(self::Profiles::Apply { dry_run: false, .. })
@@ -425,6 +442,7 @@ fn run(cli: Cli) -> Result<Report, Problem> {
         Profiles(self::Profiles::Apply {
             name,
             dry_run: false,
+            revision: _,
             temporary,
             confirm,
             progress,
@@ -439,6 +457,7 @@ fn run(cli: Cli) -> Result<Report, Problem> {
             rt.change(
                 runtime::Change::Apply {
                     path: path(),
+                    pinned,
                     name,
                     mode,
                     progress,
@@ -505,7 +524,10 @@ fn run(cli: Cli) -> Result<Report, Problem> {
                     self::Profiles::Validate { name } | self::Profiles::Apply { name, .. },
                 ) => runtime::validate(
                     &*rt.backend,
-                    &config::load(&path()?)?,
+                    &match pinned {
+                        Some(cfg) => *cfg,
+                        None => config::load(&path()?)?,
+                    },
                     &profile(&name)?,
                     &t,
                     verbose,

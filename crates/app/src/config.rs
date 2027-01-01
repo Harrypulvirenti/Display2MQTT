@@ -382,8 +382,9 @@ pub fn capture(
         } else {
             "Active displays"
         };
+        let mut proposals = Vec::new();
         if !c.profiles.contains_key(name) {
-            doc["profiles"][name]["display_name"] = value(title);
+            proposals.push((name.to_owned(), title.to_owned()));
         }
         for (alias, o) in &outputs {
             if o.active.is_some() {
@@ -412,7 +413,31 @@ pub fn capture(
                         .count()
                         == 1;
                     let label = if distinct { kind } else { alias };
-                    doc["profiles"][&key]["display_name"] = value(format!("{label} only"));
+                    proposals.push((key, format!("{label} only")));
+                }
+            }
+        }
+        let profiles = section(&mut doc, "profiles")?;
+        let mut used = std::collections::HashSet::new();
+        for (key, profile) in profiles.iter() {
+            used.insert(key.to_lowercase());
+            if let Some(label) = profile.get("display_name").and_then(Item::as_str) {
+                used.insert(label.to_lowercase());
+            }
+        }
+        for (key, base) in proposals {
+            // Generated titles and aliases are ASCII. Reserve room for the suffix.
+            for number in 1.. {
+                let suffix = if number == 1 {
+                    String::new()
+                } else {
+                    format!(" {number}")
+                };
+                let stem = &base[..base.len().min(64 - suffix.len())];
+                let label = format!("{}{suffix}", stem.trim_end());
+                if used.insert(label.to_lowercase()) {
+                    profiles[&key]["display_name"] = value(label);
+                    break;
                 }
             }
         }
@@ -452,6 +477,9 @@ pub fn capture(
         diagnostic(w);
     }
     let mut data = json!({"profile":name,"path":path.to_string_lossy(),"warnings":warnings});
+    if target.is_some() {
+        data["revision"] = json!(settings::revision(&text));
+    }
     if previously_allowed {
         data["previously_allowed"] = json!(true);
     }

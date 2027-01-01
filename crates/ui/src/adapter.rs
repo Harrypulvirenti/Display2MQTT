@@ -19,7 +19,11 @@ pub const TIMEOUT: &str = crate::text::TIMEOUT;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Extend,
-    Switch { profile: String, label: String },
+    Switch {
+        profile: String,
+        label: String,
+        revision: String,
+    },
     Pause,
     Resume,
     Startup(bool),
@@ -31,12 +35,16 @@ impl Action {
     pub fn args(&self) -> Vec<&str> {
         match self {
             Self::Extend => vec!["restore", "--extend"],
-            Self::Switch { profile, .. } => vec![
+            Self::Switch {
+                profile, revision, ..
+            } => vec![
                 "profiles",
                 "apply",
                 "--confirm",
                 "15",
                 "--progress",
+                "--revision",
+                revision,
                 "--",
                 profile,
             ],
@@ -76,6 +84,7 @@ pub fn decode(bytes: &[u8], code: i32) -> Response<Value> {
     let v = envelope(bytes, code)?;
     if code != 0 {
         return Err(match v["code"].as_str() {
+            Some("config_changed") => crate::text::SWITCH_CHANGED,
             Some("config_io") => crate::text::CONFIG_IO,
             Some("invalid_settings") => crate::text::INVALID_SETTINGS,
             _ => problem(code),
@@ -405,7 +414,8 @@ mod tests {
         assert_eq!(
             Action::Switch {
                 profile: "-Desk".into(),
-                label: "Work".into()
+                label: "Work".into(),
+                revision: "opaque".into()
             }
             .args(),
             [
@@ -414,6 +424,8 @@ mod tests {
                 "--confirm",
                 "15",
                 "--progress",
+                "--revision",
+                "opaque",
                 "--",
                 "-Desk"
             ]
