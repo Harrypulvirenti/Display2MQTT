@@ -1174,6 +1174,17 @@ fn short_window_keeps_controls_visible() {
 }
 
 #[test]
+fn broker_success_explains_delivery_limit() {
+    let words = include_str!("text/english.slint");
+    assert!(
+        words
+            .lines()
+            .any(|line| line.contains("test-ok:")
+                && line.contains("Message delivery was not tested"))
+    );
+}
+
+#[test]
 fn broker_failure_and_scrollbar_use_visible_space() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(window.clone(), Clock::default()))).unwrap();

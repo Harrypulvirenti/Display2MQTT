@@ -371,7 +371,7 @@ Keep the password out of JSON and arguments. The command saves nothing and start
 The test uses a separate client ID, a clean session and no Last Will. It checks login and
 the broker's QoS 1 acknowledgement for the two command subscriptions plus the birth topic
 when discovery is enabled. It ignores incoming messages and publishes nothing. Publish
-permission remains unverified. With TLS off, `tls` is `disabled`. The network test has a
+permission and message delivery in either direction remain unverified. With TLS off, `tls` is `disabled`. The network test has a
 single 15-second limit including name resolution. A failed stage can finish earlier.
 
 Use `code` on failure. Input and credential errors include `invalid_input`, `invalid_settings`,
