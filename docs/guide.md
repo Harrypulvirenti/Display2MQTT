@@ -86,8 +86,7 @@ Open Display2MQTT and choose **Displays** → **Manage profiles**.
 For layout buttons and replies from the PC, start with the
 [Display2MQTT integration](home-assistant.md). The connection steps below
 apply to both methods. The [connection check](#check-the-connection) describes
-MQTT discovery alone. Leave **Show this PC in Home Assistant** off when
-using the separate integration.
+MQTT discovery alone. Choose one method to avoid duplicate controls.
 
 An MQTT broker passes messages between your PC and Home Assistant.
 On Home Assistant OS, look for the Mosquitto Broker app (formerly an add-on)
@@ -99,14 +98,17 @@ separate sign-in for this PC ready. Ask whoever manages the broker if unsure.
 1. If you skipped this step earlier, open **Displays** → **Connect Home Assistant**.
    For an existing connection, follow [Change a connection](tray.md#change-a-connection).
 2. Enter the **Broker address** your PC can reach and the **Port**.
-   **Encrypt connection** starts on. For a broker without a certificate,
+   Encryption is tried first. For a broker without a certificate,
    read [the connection choices](home-assistant.md#choose-how-the-pc-connects)
    before entering your password.
-3. Check **Device name**. Give each PC a different name, such as `desk-pc`.
+3. Check **Device ID**. Give each PC a different ID, such as `desk-pc`.
    Enter **User name**, choose **Add password**, then type your password.
 4. Choose **Test connection**. This checks that the broker accepts the connection
    and command subscriptions. It does not test message delivery in either direction. [If the test fails](tray.md#change-a-connection).
-5. Choose **Save and continue**. If asked to grant access here or in the next step,
+5. Choose **Display2MQTT integration (recommended)** for layout buttons and replies,
+   or **MQTT discovery** for a device under MQTT. Use **Copy** beside **Device ID**
+   and **Topic prefix** if the integration asks for them.
+   Choose **Save and continue**. If asked to grant access here or in the next step,
    check the profiles before choosing **Continue**.
 6. On **Access**, allow only tested layouts. Home Assistant switches without asking.
    There is no timer. Choose **Save and continue**, or **Continue** if nothing changed.
@@ -119,7 +121,7 @@ Open Settings → Devices & services in Home Assistant. Find MQTT and
 open the PC's device. The tray check mark only confirms a broker connection.
 
 If the device is missing, open **Home Assistant** in Display2MQTT.
-Scroll down and check **Show this PC in Home Assistant**. Choose
+For this method, select **MQTT discovery**. Choose
 **Save changes** if you changed it. The profile list needs at least
 one allowed profile. See [connection problems](troubleshooting.md#home-assistant).
 

@@ -138,6 +138,13 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
         "home-tested",
         "home-failed",
         "home-plain",
+        "home-port",
+        "home-discovery",
+        "home-copied",
+        "home-copy-failed",
+        "setup-entered",
+        "setup-plain",
+        "setup-tested",
         "home-conflict",
         "home-confirm",
         "home-restart",
@@ -506,9 +513,8 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                 let step = match *name {
                     "setup-active" | "setup-displays" => Stage::Create,
                     "setup-single" | "setup-equal" | "setup-profiles" => Stage::Profiles,
-                    "setup-broker" | "setup-grants" | "setup-failed" | "setup-conflict" => {
-                        Stage::Broker
-                    }
+                    "setup-broker" | "setup-grants" | "setup-failed" | "setup-conflict"
+                    | "setup-entered" | "setup-plain" | "setup-tested" => Stage::Broker,
                     "setup-access" | "setup-access-saved" => Stage::Access,
                     "setup-startup" | "setup-startup-saved" => Stage::Startup,
                     "setup-ready" | "setup-local" => Stage::Ready,
@@ -591,7 +597,20 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                                 json!({"PC only":{},"Other computer":{},"Both":{}});
                         }
                     }
+                    if let crate::status::Settings::Loaded(doc) = &mut sample.settings {
+                        let d = std::sync::Arc::make_mut(doc);
+                        if *name == "home-long" {
+                            d["effective_mqtt"]["topic_prefix"] = json!("floor/office/displays");
+                            d["settings"]["mqtt"]["topic_prefix"] = json!("floor/office/displays");
+                        }
+                        if *name == "home-discovery" {
+                            d["settings"]["mqtt"]["discovery"] = json!({"enabled":true});
+                        }
+                    }
                     let mut e = crate::editor::Editor::new(&sample).unwrap();
+                    if stage == "broker" {
+                        e.edit("device", "gaming-pc");
+                    }
                     if page == "manage" {
                         e.mode = "manage";
                         if !name.starts_with("manage") {
@@ -599,7 +618,12 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     match *name {
-                        "home-tested" | "setup-grants" => {
+                        "setup-entered" => {
+                            e.edit("user", "desktop");
+                            e.edit("replace", "");
+                            e.edit("key", "fixture");
+                        }
+                        "home-tested" | "setup-tested" | "setup-grants" => {
                             e.dirty = true;
                             let _=e.run("test",|_,_|Ok(json!({"reachable":true,"login":true,"subscribe":true,"publish":"unverified","tls":"verified"})));
                             if *name == "setup-grants" {
@@ -607,11 +631,16 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                                 e.failed(reason);
                             }
                         }
-                        "home-plain" | "home-failed" | "setup-failed" => {
+                        "home-plain" | "home-port" | "setup-plain" | "home-failed"
+                        | "setup-failed" => {
+                            if *name == "home-port" {
+                                e.edit("port", "8884");
+                                e.edit("user", "");
+                            }
                             let _ = e.run("test", |_, _| Ok(json!({"code":"tls_failed"})));
                             e.dirty = true;
                             e.failed(crate::text::TLS_FAILED);
-                            if *name == "home-plain" {
+                            if matches!(*name, "home-plain" | "setup-plain" | "home-port") {
                                 e.edit("plain", "")
                             }
                         }
@@ -656,8 +685,18 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         _ => {}
                     }
                     e.bind(&w)?;
-                    if *name == "home-access" {
-                        w.set_property("broker-offset", (-135).into())?;
+                    if matches!(*name, "home-copied" | "home-copy-failed") {
+                        w.set_property(
+                            "copy-message",
+                            view::text(if *name == "home-copied" {
+                                crate::text::PREFIX_COPIED
+                            } else {
+                                crate::text::COPY_FAILED
+                            }),
+                        )?;
+                    }
+                    if matches!(*name, "home-access" | "home-names" | "home-discovery") {
+                        w.set_property("broker-offset", (-270).into())?;
                     }
                 }
                 w.show()?;
@@ -705,7 +744,27 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         slint_interpreter::Value::Number(0.)
                     );
                 }
-                if !stage.is_empty() {
+                if page == "home" {
+                    frame(
+                        100,
+                        (930, 440),
+                        &format!("tray-27/window-{name}-short-{theme}"),
+                    )?;
+                    if !name.starts_with("contrast") {
+                        view::theme(&w, Some(contrast(dark)))?;
+                        frame(
+                            100,
+                            size,
+                            &format!("tray-27/window-{name}-contrast-{theme}"),
+                        )?;
+                        frame(
+                            100,
+                            (930, 440),
+                            &format!("tray-27/window-{name}-short-contrast-{theme}"),
+                        )?;
+                        view::theme(&w, None)?;
+                    }
+                } else if !stage.is_empty() {
                     frame(
                         200,
                         (930, 440),
@@ -725,7 +784,7 @@ pub fn render() -> Result<(), Box<dyn std::error::Error>> {
                         | "home-failed"
                         | "long-about"
                 ) {
-                    if !compact {
+                    if !compact && page != "home" {
                         frame(
                             200,
                             (930, 460),
@@ -1181,7 +1240,7 @@ fn broker_success_shows_both_lines_at_every_scale() {
     let source = format!(
         r#"{}
         if !root.tested: Text {{
-            x: 576px; y: 287px; width: 350px; height: 80px;
+            x: 576px; y: 312px; width: 350px; height: 80px;
             text: "✓  Connected and signed in.\nMessage delivery was not tested.";
             color: root.good; font-size: 13px; vertical-alignment: center;
         }}
@@ -1219,7 +1278,7 @@ fn broker_success_shows_both_lines_at_every_scale() {
         };
         let expected = render(false);
         let actual = render(true);
-        for (top, bottom) in [(300, 327), (327, 354)] {
+        for (top, bottom) in [(325, 352), (352, 379)] {
             let mut ink = 0;
             for y in scale(top)..scale(bottom) {
                 let range = y * width + scale(570)..y * width + scale(875);
@@ -1266,12 +1325,24 @@ fn broker_failure_and_scrollbar_use_visible_space() {
     }));
     let white = |x: usize, y: usize| pixels[y * 930 + x].r == 255;
     assert!(
-        (311..346).any(|y| (574..870).any(|x| white(x, y))),
+        (376..412).any(|y| (574..870).any(|x| white(x, y))),
         "no error next to test"
     );
     assert!(
         (878..894).any(|x| (147..180).all(|y| white(x, y))),
         "missing contrast thumb"
+    );
+    window.set_size(PhysicalSize::new(930, 440));
+    window.request_redraw();
+    assert!(window.draw_if_needed(|r| {
+        r.render(&mut pixels[..930 * 440], 930);
+    }));
+    let slint_interpreter::Value::Number(offset) = w.get_property("broker-offset").unwrap() else {
+        panic!()
+    };
+    assert!(
+        offset + 418. <= 371. && offset + 274. >= 106.,
+        "warning and error must both fit, offset {offset}"
     );
 }
 
@@ -1342,4 +1413,68 @@ fn setup_emergency_works_on_every_short_busy_page() {
             .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
         assert_eq!(clicks.get(), 2 * i + 2);
     }
+}
+
+#[test]
+fn connection_keyboard_reaches_copy_and_both_methods() {
+    use crate::view::text;
+    use slint_interpreter::Value;
+    headless();
+    let w = crate::compile(crate::PREVIEW)
+        .unwrap()
+        .component("Preview")
+        .unwrap()
+        .create()
+        .unwrap();
+    for (name, value) in [
+        ("page", "home"),
+        ("edit-mode", "home"),
+        ("stage", "broker"),
+        ("device", "desk"),
+        ("topic-prefix", "custom"),
+    ] {
+        w.set_property(name, text(value)).unwrap();
+    }
+    w.set_property("editing", true.into()).unwrap();
+    w.set_property("encrypted", true.into()).unwrap();
+    let calls = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = calls.clone();
+    w.set_callback("perform", move |args| {
+        if let [Value::String(action), Value::String(value)] = args {
+            record
+                .borrow_mut()
+                .push((action.to_string(), value.to_string()));
+        }
+        Value::Void
+    })
+    .unwrap();
+    w.show().unwrap();
+    w.window().set_size(slint::LogicalSize::new(930., 440.));
+    for _ in 0..32 {
+        for key in [slint::platform::Key::Tab, slint::platform::Key::Return] {
+            w.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            w.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        }
+        if calls
+            .borrow()
+            .contains(&("discovery".into(), "mqtt".into()))
+        {
+            break;
+        }
+    }
+    for (action, value) in [
+        ("copy-device", ""),
+        ("copy-prefix", ""),
+        ("test", ""),
+        ("discovery", "integration"),
+        ("discovery", "mqtt"),
+    ] {
+        assert!(
+            calls.borrow().contains(&(action.into(), value.into())),
+            "missing {action} {value}"
+        );
+    }
+    assert!(matches!(w.get_property("broker-offset"),Ok(Value::Number(y)) if y<0.));
 }

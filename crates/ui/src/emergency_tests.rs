@@ -1107,3 +1107,141 @@ exec ./sim"#,
     assert_eq!(h.count("captures"), 1);
     assert!(fs::read_to_string(h.settings()).unwrap().contains("Saved"));
 }
+
+#[test]
+fn connection_copy_and_password_feedback() {
+    let h = Harness::new();
+    let mut s = crate::status::read(h.app.sibling(), None, None, true);
+    s.mqtt = true;
+    let crate::status::Settings::Loaded(doc) = &mut s.settings else {
+        panic!()
+    };
+    let d = std::sync::Arc::make_mut(doc);
+    d["effective_mqtt"] = serde_json::json!({"host":"example","device_id":"study","topic_prefix":"floor/desk","port":8883,"tls":true,"discovery":{"enabled":true}});
+    d["settings"]["mqtt"] = d["effective_mqtt"].clone();
+    d["password_stored"] = true.into();
+    h.app.state.replace(s);
+    h.app.open("home").unwrap();
+    let w = h.app.window().unwrap();
+    let status = |expected: &str| {
+        assert_eq!(
+            w.get_property("password-state").unwrap(),
+            view::text(expected)
+        )
+    };
+    status("Saved");
+    assert_eq!(w.get_property("discovery").unwrap(), Value::Bool(true));
+    h.click("remove", "");
+    status("Will be removed when you save");
+    h.click("device", "new-id");
+    h.click("replace", "");
+    h.click("key", "synthetic");
+    status("Entered, not saved");
+    for (field, expected, notice) in [
+        ("copy-device", "new-id", "Device ID copied."),
+        ("copy-prefix", "floor/desk", "Topic prefix copied."),
+    ] {
+        h.click(field, "");
+        assert!(
+            h.app
+                .clipboard
+                .take()
+                .is_some_and(|s| s.as_str() == expected)
+        );
+        assert_eq!(w.get_property("copy-message").unwrap(), view::text(notice));
+        status("Entered, not saved");
+    }
+    h.click("port", "8884");
+    status("Password cleared. Enter it again.");
+}
+
+#[test]
+fn connection_failed_copy_does_not_claim_success() {
+    let h = Harness::new();
+    open_first_broker(&h);
+    h.app.clipboard_busy.set(true);
+    h.click("copy-device", "");
+    assert_eq!(
+        h.app
+            .window()
+            .unwrap()
+            .get_property("copy-message")
+            .unwrap(),
+        view::text("Couldn’t copy. Try again.")
+    );
+    assert!(h.app.clipboard.take().is_none());
+}
+
+#[test]
+fn connection_fallback_sends_once_only_after_port_is_settled() {
+    crate::pictures::headless();
+    for typed in [false, true] {
+        let h = Harness::with_platform();
+        open_first_broker(&h);
+        let script=fs::read_to_string(&h.app.exe).unwrap().replace("    test-mqtt)",r#"    test-mqtt)
+        echo probe >> probes
+        IFS= read -r request || exit 2
+        case "$request" in
+          *'"tls":true'*) echo '{"schema_version":1,"exit_code":3,"code":"tls_failed"}'; exit 3 ;;
+          *'"tls":false'*) echo '{"schema_version":1,"exit_code":0,"reachable":true,"login":true,"subscribe":true,"tls":"disabled","publish":"unverified"}'; exit 0 ;;
+        esac
+        exit 2 ;;
+    unused)"#);
+        install_wrapper(&h.app.exe, &script);
+        let w = h.app.window().unwrap();
+        h.step("plain");
+        assert_eq!(h.count("probes"), 0);
+        if typed {
+            h.click("port", "8884");
+        }
+        h.step("test");
+        assert_eq!(w.get_property("edit-state").unwrap(), view::text("failed"));
+        h.step("plain");
+        if typed {
+            assert_eq!(h.count("probes"), 1);
+            h.step("cancel-port");
+            h.step("plain");
+            assert_eq!(h.count("probes"), 1);
+            h.step("usual");
+        }
+        assert_eq!(h.count("probes"), 2);
+        assert_eq!(w.get_property("port").unwrap(), view::text("1883"));
+        assert_eq!(w.get_property("tested").unwrap(), Value::Bool(true));
+    }
+}
+
+#[test]
+fn connection_choice_round_trip_without_probe_or_password() {
+    let h = Harness::new();
+    let mut settings = fs::read_to_string(h.settings()).unwrap();
+    settings.push_str("\n[mqtt]\nhost='broker.example'\nusername='guest'\ndevice_id='study'\ntopic_prefix='floor/desk'\n[mqtt.discovery]\nenabled=true\n");
+    fs::write(h.settings(), settings).unwrap();
+    let script=fs::read_to_string(&h.app.exe).unwrap().replace("exec ./sim",r#"
+case "$5" in
+    status) if [ "$4" = daemon ]; then
+        printf '{"schema_version":1,"exit_code":0,"running":true,"config_path":"%s"}\n' "$3"; exit 0
+    fi ;;
+    test-mqtt|clear-password|set-password) echo unexpected >> calls; exit 2 ;;
+    write) echo write >> writes ;;
+    restart) echo restart >> restarts; echo '{"schema_version":1,"exit_code":0,"running":true}'; exit 0 ;;
+esac
+exec ./sim"#);
+    install_wrapper(&h.app.exe, &script);
+    h.read_setup();
+    h.app.open("home").unwrap();
+    let w = h.app.window().unwrap();
+    for (choice, enabled) in [("integration", false), ("mqtt", true)] {
+        assert_eq!(w.get_property("discovery").unwrap(), Value::Bool(!enabled));
+        h.click("discovery", choice);
+        h.step("save");
+        assert_eq!(h.count("calls"), 0);
+        let state = h.app.state.borrow();
+        let crate::status::Settings::Loaded(doc) = &state.settings else {
+            panic!()
+        };
+        assert_eq!(doc["effective_mqtt"]["discovery"]["enabled"], enabled);
+        assert_eq!(doc["effective_mqtt"]["topic_prefix"], "floor/desk");
+    }
+    assert_eq!(h.count("writes"), 2);
+    assert_eq!(h.count("restarts"), 2);
+}

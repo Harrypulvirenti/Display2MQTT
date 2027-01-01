@@ -37,6 +37,7 @@ pub struct Editor {
     name: String,
     original: String,
     port: String,
+    choosing_port: bool,
     secret: Input,
     password: Password,
     probe: Probe,
@@ -116,7 +117,8 @@ impl Editor {
     fn from_doc(s: &Snapshot, mut doc: Value, mode: &'static str) -> Option<Self> {
         if !s.mqtt && mode == "home" {
             let device = suggestion(&std::env::var("COMPUTERNAME").unwrap_or_default());
-            doc["settings"]["mqtt"] = json!({"host":"homeassistant.local","device_id":device,"tls":true,"discovery":{"enabled":true}});
+            doc["settings"]["mqtt"] =
+                json!({"host":"homeassistant.local","device_id":device,"tls":true});
         }
         let port = doc["effective_mqtt"]["port"]
             .as_u64()
@@ -129,6 +131,7 @@ impl Editor {
             name: String::new(),
             original: String::new(),
             port,
+            choosing_port: false,
             secret: Zeroizing::new(Vec::with_capacity(PASSWORD_LIMIT)),
             password: Password::Keep,
             probe: Probe::Fresh,
@@ -159,6 +162,9 @@ impl Editor {
     }
     pub fn failed(&mut self, reason: &'static str) {
         self.conflict = matches!(reason, CONFLICT | CAPTURE_RELOAD | RESTORE_FAILED);
+        if self.conflict {
+            self.choosing_port = false;
+        }
         self.message = if self.conflict {
             reason
         } else if self.step == Step::Store && reason == PASSWORD_BUSY {
@@ -195,13 +201,19 @@ impl Editor {
         };
         let password = match self.password {
             _ if self.message == RESTORE_FAILED => STORAGE_UNKNOWN,
-            _ if self.step == Step::Store && self.identity_changed() => NOT_STORED,
             _ if self.retry_start && self.password == Password::Replace => STORED,
             _ if self.retry_start && self.password == Password::Remove => NOT_STORED,
             Password::Remove => REMOVE_ON_SAVE,
+            Password::Replace if self.secret.is_empty() && self.message == PASSWORD_REQUIRED => {
+                PASSWORD_CLEARED
+            }
             Password::Replace if self.secret.is_empty() => TYPE_PASSWORD,
             Password::Replace => ENTERED,
-            Password::Keep if self.first => OPTIONAL,
+            Password::Keep
+                if self.first || m["device_id"] != self.doc["effective_mqtt"]["device_id"] =>
+            {
+                NOT_STORED
+            }
             Password::Keep if !self.dirty && crate::status::missing_password(&self.doc) => {
                 MISSING_PASSWORD
             }
@@ -243,6 +255,12 @@ impl Editor {
             ("edit-state", status),
             ("host", m["host"].as_str().unwrap_or_default()),
             ("port", &self.port),
+            (
+                "topic-prefix",
+                self.doc["effective_mqtt"]["topic_prefix"]
+                    .as_str()
+                    .unwrap_or("display2mqtt"),
+            ),
             ("device", m["device_id"].as_str().unwrap_or_default()),
             ("user", m["username"].as_str().unwrap_or_default()),
             ("password-state", password),
@@ -256,6 +274,7 @@ impl Editor {
         for (k, v) in [
             ("editing", true),
             ("encrypted", self.tls()),
+            ("choosing-port", self.choosing_port),
             (
                 "dirty",
                 self.dirty || self.first || self.probe == Probe::Failed,
@@ -304,7 +323,7 @@ impl Editor {
     pub fn revision(&self) -> &Value {
         &self.doc["revision"]
     }
-    fn tls(&self) -> bool {
+    pub fn tls(&self) -> bool {
         self.doc["settings"]["mqtt"]["tls"]
             .as_bool()
             .or_else(|| self.doc["effective_mqtt"]["tls"].as_bool())
@@ -322,6 +341,37 @@ impl Editor {
             return;
         }
         let tls = self.tls();
+        let usual = if tls { "1883" } else { "8883" };
+        let mqtt = &mut self.doc["settings"]["mqtt"];
+        if self.choosing_port {
+            match id {
+                "cancel-port" => {
+                    self.choosing_port = false;
+                    return;
+                }
+                "usual" | "keep-port" => self.choosing_port = false,
+                _ => return,
+            }
+        } else {
+            match id {
+                "plain" if !tls || self.probe != Probe::Failed => return,
+                "encrypt" if tls => return,
+                "plain" | "encrypt" if mqtt.get("port").is_some() => {
+                    self.choosing_port = true;
+                    return;
+                }
+                "usual" | "keep-port" => return,
+                "discovery" => {
+                    let enabled = value == "mqtt";
+                    if (mqtt["discovery"]["enabled"] == true) != enabled {
+                        mqtt["discovery"]["enabled"] = json!(enabled);
+                        self.dirty = true;
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         let drop_secret = !self.secret.is_empty()
             && match id {
                 "port" => self.port != value,
@@ -331,14 +381,10 @@ impl Editor {
                         "device" => "device_id",
                         _ => "host",
                     };
-                    self.doc["settings"]["mqtt"][key]
-                        .as_str()
-                        .unwrap_or_default()
-                        != value
+                    mqtt[key].as_str().unwrap_or_default() != value
                 }
                 _ => false,
             };
-        let mqtt = &mut self.doc["settings"]["mqtt"];
         self.message = if matches!(id, "allow" | "restore") {
             self.probe_error
         } else if self.message == PASSWORD_REQUIRED
@@ -379,9 +425,6 @@ impl Editor {
                 self.dirty = true;
                 return;
             }
-            "discovery" => {
-                mqtt["discovery"]["enabled"] = json!(mqtt["discovery"]["enabled"] != true)
-            }
             "host" => mqtt["host"] = json!(value),
             "port" => {
                 self.port = value.into();
@@ -395,16 +438,13 @@ impl Editor {
                 }
             }
             "device" => mqtt["device_id"] = json!(value),
-            "plain" if tls && self.probe == Probe::Failed => {
-                mqtt["tls"] = json!(false);
-                if mqtt.get("port").is_none() {
-                    self.port = "1883".into()
+            "plain" | "encrypt" | "usual" | "keep-port" => {
+                mqtt["tls"] = json!(!tls);
+                if id == "usual" {
+                    mqtt.as_object_mut().unwrap().remove("port");
                 }
-            }
-            "encrypt" if !tls => {
-                mqtt["tls"] = json!(true);
                 if mqtt.get("port").is_none() {
-                    self.port = "8883".into()
+                    self.port = usual.into();
                 }
             }
             "replace" | "remove" | "keep" => {
@@ -580,6 +620,9 @@ impl Editor {
         id: &str,
         mut call: impl FnMut(&[&str], Input) -> Response<Value>,
     ) -> Response<bool> {
+        if self.choosing_port {
+            return Err(CHECK_PORT);
+        }
         if self.conflict {
             return Err(CONFLICT);
         }
@@ -728,6 +771,80 @@ mod tests {
     }
     fn saved() -> Value {
         json!({"changed":true,"restart_required":true,"revision":"new","warnings":[]})
+    }
+    #[test]
+    fn connection_choice_writes_without_testing_or_credentials() {
+        for enabled in [true, false] {
+            let mut e = form();
+            e.doc["password_stored"] = json!(false);
+            e.doc["settings"]["mqtt"]["discovery"] = json!({"enabled":enabled,"prefix":"other"});
+            e.edit("discovery", if enabled { "integration" } else { "mqtt" });
+            assert_eq!(
+                e.run("save", |args, b| {
+                    assert_eq!(args, ["config", "write"]);
+                    let v: Value = serde_json::from_slice(&b).unwrap();
+                    assert!(v.get("clear_password").is_none());
+                    assert_eq!(
+                        v["settings"]["mqtt"]["discovery"],
+                        json!({"enabled":!enabled,"prefix":"other"})
+                    );
+                    Ok(saved())
+                }),
+                Ok(true)
+            );
+        }
+    }
+    #[test]
+    fn connection_choice_preserves_probe_but_cannot_bypass_it() {
+        let mut e = form();
+        e.edit("port", "8884");
+        e.edit("replace", "");
+        e.edit("key", "fixture");
+        e.edit("discovery", "mqtt");
+        assert_eq!(e.run("save", |_, _| panic!()), Err(TEST_FIRST));
+        e.run("test", |_, _| Ok(ok())).unwrap();
+        e.edit("discovery", "integration");
+        assert!(e.probe == Probe::Passed && !e.secret.is_empty());
+    }
+    #[test]
+    fn connection_typed_port_requires_a_decision() {
+        for port in ["1883", "8883", "8884"] {
+            for decision in ["usual", "keep-port"] {
+                let mut e = form();
+                e.edit("port", port);
+                e.edit("replace", "");
+                e.edit("key", "fixture");
+                let _ = e.run("test", |_, _| Ok(json!({"code":"tls_failed"})));
+                e.edit("plain", "");
+                assert!(e.tls());
+                assert!(e.run("test", |_, _| panic!()).is_err());
+                e.edit(decision, "");
+                assert!(!e.tls());
+                assert_eq!(e.port, if decision == "usual" { "1883" } else { port });
+                e.edit("encrypt", "");
+                if decision == "keep-port" {
+                    assert!(!e.tls());
+                    e.edit("usual", "");
+                }
+                assert!(e.tls());
+                assert_eq!(e.port, "8883");
+            }
+        }
+    }
+    #[test]
+    fn connection_defaults_to_integration() {
+        let e = Editor::from_doc(
+            &Snapshot {
+                path: Some("settings".into()),
+                ..Default::default()
+            },
+            json!({"settings":{}}),
+            "home",
+        )
+        .unwrap();
+        assert!(e.tls());
+        assert_eq!(e.port, "8883");
+        assert_ne!(e.doc["settings"]["mqtt"]["discovery"]["enabled"], true);
     }
     #[test]
     fn probe_is_private_and_edits_invalidate_it() {

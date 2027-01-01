@@ -28,34 +28,30 @@ users, can switch the layouts you allow.
 
 ## Choose how the PC connects
 
-Display2MQTT turns on **Encrypt connection** for a new connection.
-The Mosquitto app needs a certificate and its matching key to offer
-encryption. Choose the settings for your broker before entering the PC
-password.
-
-- *With a certificate*, follow the [Mosquitto app’s certificate instructions](https://github.com/home-assistant/app-mosquitto/blob/main/mosquitto/DOCS.md#option-certfile).
-  Use a broker address that matches the certificate and make sure Windows
-  trusts it. Leave **Encrypt connection** on. The usual **Port** is `8883`.
-- *Without a certificate*, only use this option on a home network you
-  trust. Anyone who can watch the traffic can read your password and commands.
-  The usual unencrypted **Port** is `1883`.
+Encryption is tried first. The Mosquitto app needs a certificate and
+matching key to offer encryption. If you have one, follow the
+[Mosquitto app’s certificate instructions](https://github.com/home-assistant/app-mosquitto/blob/main/mosquitto/DOCS.md#option-certfile).
+Use a broker address that matches the certificate and make sure Windows
+trusts it. The usual encrypted **Port** is `8883`.
 
 ### If you choose to connect without encryption
 
-Only follow these steps if you know the broker has no certificate.
-A failed test can have other causes.
+Only do this on a trusted network if you know the broker has no certificate.
+Others on your network could read your password and commands.
 
-1. On the connection screen, leave the suggested **Port** untouched.
-   Enter **Broker address**, **Device name** and **User name**, choose
-   **Add password**, enter the PC login password and choose **Test connection**.
-2. After an encrypted test fails, the window offers **Try without encryption**.
-   Read the warning before choosing it. This turns encryption off and
-   automatically runs the test again. The default port changes to `1883`.
-   You cannot turn off **Encrypt connection** directly.
-3. If you typed a port yourself, the window keeps it. Check **Port**.
-   If necessary, change it to `1883`, enter the password again and choose
-   **Test connection**. Before saving, look for *Connected and signed in.*
-   The test does not check whether messages reach Home Assistant or the PC.
+1. Enter **Broker address**, check **Device ID** and enter **User name**.
+   Choose **Add password**, type the password and choose **Test connection**.
+2. If the encrypted test fails, check the error first. A failed test can
+   have other causes. Read the warning beside **Encryption** before choosing
+   **Try without encryption**.
+3. With the default port, the PC automatically retries on `1883`. If you
+   supplied a port, choose **Use port 1883** or **Keep port** with your
+   current number. The PC waits for your choice before trying again.
+4. If asked, enter your password again and choose **Test connection**.
+   Look for *Connected and signed in.* This test cannot check message delivery.
+
+Choose **Display2MQTT integration (recommended)** and save. Use **Copy**
+beside **Device ID** and **Topic prefix** for manual setup in Home Assistant.
 
 ## Prepare the PC
 
@@ -63,14 +59,15 @@ A failed test can have other causes.
    on your phone. Remote changes have no return timer.
 2. [Connect the PC](guide.md#connect-home-assistant) to the same broker
    using its own login. Allow only the layouts you tested.
-3. In Display2MQTT open *Home Assistant*, turn off *Show this PC in Home
-   Assistant* and choose *Save changes* before adding the integration.
+3. In Display2MQTT open *Home Assistant*, select *Display2MQTT integration
+   (recommended)* and save any changes before adding the integration.
    Leave MQTT connected.
 
 ### Changing over from MQTT discovery
 
 Note which automations and dashboards use the old controls. Disable those
-automations before turning off *Show this PC in Home Assistant*. Keep the
+automations before switching to *Display2MQTT integration*. Saving this
+choice needs no new test or password. The old MQTT device may disappear. Keep the
 old permissions until the PC has removed its announcement. If the old device
 stays under MQTT, see [discovery cleanup](cli.md#moving-discovery).
 The new controls have different entity IDs. Replace the old IDs and test
@@ -125,7 +122,7 @@ device ID `desk` and prefix `display2mqtt`, look for `online` on
 and broker on both sides. If one is missing, check delivery on that topic.
 If the last message says `offline`, start Display2MQTT on the PC. If Home
 Assistant lost MQTT, reconnect it and retry. Follow any instructions to
-update the PC or disable *Show this PC in Home Assistant*.
+update the PC or choose *Display2MQTT integration*.
 
 If setup finishes with a warning, keep the entry. The broker may have
 saved an old announcement. Check that the PC is running.
@@ -218,7 +215,7 @@ outputs before switching back left the monitor on HDMI in an application test.
 ## Using MQTT discovery alone
 
 The remaining examples use the original MQTT controls. For this option
-leave *Show this PC in Home Assistant* on and skip the separate integration.
+choose *MQTT discovery* and skip the separate integration.
 
 [Connect the PC](guide.md#connect-home-assistant) first. You can already
 choose a layout from the device page. These examples add shortcuts.

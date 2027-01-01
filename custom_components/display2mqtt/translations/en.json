@@ -11,7 +11,7 @@
       },
       "confirm": {
         "title": "Add {pc}?",
-        "description": "Turn on the PC and disable “Show this PC in Home Assistant” in Display2MQTT first. All layouts currently allowed on the PC will appear automatically."
+        "description": "Turn on the PC and choose “Display2MQTT integration” in Display2MQTT first (older versions: turn off “Show this PC in Home Assistant”). All layouts currently allowed on the PC will appear automatically."
       }
     },
     "error": {
@@ -24,7 +24,7 @@
       "mqtt": "Set up MQTT first.",
       "schema": "{base}/diagnostics — Unsupported message version. Check for updates on both sides.",
       "update": "{base}/diagnostics — Update Display2MQTT on the PC first.",
-      "discovery": "{base}/diagnostics — Turn off “Show this PC in Home Assistant” in Display2MQTT first.",
+      "discovery": "{base}/diagnostics — Choose “Display2MQTT integration” in Display2MQTT first (older versions: turn off “Show this PC in Home Assistant”).",
       "already_in_progress": "Setup for this PC is already in progress.",
       "nothing": "No announcement received on {base}/availability or {base}/diagnostics. Check the device ID, topic prefix and broker connection.",
       "missing_availability": "Received diagnostics but no availability message on {base}/availability.",
@@ -85,7 +85,7 @@
   "issues": {
     "discovery": {
       "title": "Two ways to control {pc}",
-      "description": "Turn off “Show this PC in Home Assistant” in Display2MQTT on {pc} to remove duplicate controls."
+      "description": "On {pc}, choose “Display2MQTT integration” in Display2MQTT (older versions: turn off “Show this PC in Home Assistant”) to remove duplicate controls."
     }
   },
   "exceptions": {

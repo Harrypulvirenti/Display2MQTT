@@ -617,9 +617,20 @@ def test_connection_guide():
     guide = " ".join(Path("docs/home-assistant.md").read_text().split())
     before = guide.split("[Connect the PC]")[0]
     assert "8883" in before and "1883" in before
-    assert "certificate" in before and "Encrypt connection" in before
+    assert "certificate" in before and "Encryption" in before
     assert before.index("Test connection") < before.index("Try without encryption")
     assert "password and commands" in before and "automatically" in before
+    assert "Keep port" in before and "Use port 1883" in before
+    assert "Device ID" in before and "Topic prefix" in before and "Copy" in before
+
+
+def test_connection_instructions_cover_both_windows():
+    for language in ("en", "it"):
+        path = Path(f"custom_components/display2mqtt/translations/{language}.json")
+        messages = [line for line in path.read_text().splitlines()
+                    if "Show this PC in Home Assistant" in line]
+        assert len(messages) == 3
+        assert all("Display2MQTT integration" in line and "(" in line for line in messages)
 
 
 @pytest.mark.parametrize("event", ["restart", "during_status", "duplicate", "abort", "abort_status",

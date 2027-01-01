@@ -11,7 +11,7 @@
       },
       "confirm": {
         "title": "Aggiungere {pc}?",
-        "description": "Accendi il PC e disattiva prima “Show this PC in Home Assistant” in Display2MQTT. Vedrai subito tutte le disposizioni già autorizzate sul PC."
+        "description": "Accendi il PC e scegli prima “Display2MQTT integration” in Display2MQTT (nelle versioni precedenti disattiva “Show this PC in Home Assistant”). Vedrai subito tutte le disposizioni già autorizzate sul PC."
       }
     },
     "error": {
@@ -24,7 +24,7 @@
       "mqtt": "Configura prima MQTT.",
       "schema": "{base}/diagnostics — Versione del messaggio non supportata. Verifica gli aggiornamenti su entrambi i dispositivi.",
       "update": "{base}/diagnostics — Aggiorna prima Display2MQTT sul PC.",
-      "discovery": "{base}/diagnostics — Disattiva prima “Show this PC in Home Assistant” in Display2MQTT.",
+      "discovery": "{base}/diagnostics — Scegli prima “Display2MQTT integration” in Display2MQTT (nelle versioni precedenti disattiva “Show this PC in Home Assistant”).",
       "already_in_progress": "La configurazione di questo PC è già in corso.",
       "nothing": "Nessun annuncio ricevuto su {base}/availability o {base}/diagnostics. Verifica l’ID dispositivo, il prefisso degli argomenti e la connessione al broker.",
       "missing_availability": "Diagnostica ricevuta, ma nessun messaggio di disponibilità su {base}/availability.",
@@ -85,7 +85,7 @@
   "issues": {
     "discovery": {
       "title": "Due modi per controllare {pc}",
-      "description": "Disattiva “Show this PC in Home Assistant” in Display2MQTT su {pc} per rimuovere i comandi duplicati."
+      "description": "Su {pc}, scegli “Display2MQTT integration” in Display2MQTT (nelle versioni precedenti disattiva “Show this PC in Home Assistant”) per rimuovere i comandi duplicati."
     }
   },
   "exceptions": {

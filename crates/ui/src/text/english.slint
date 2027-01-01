@@ -1,6 +1,5 @@
 export global Words {
     out property <string> restart: "Restart";
-    out property <string> home-intro: "Connect through your MQTT broker. Your PC then appears as a device.";
     out property <string> label-displays: "Displays";
     out property <string> home-assistant: "Home Assistant";
     out property <string> label-startup: "Startup";
@@ -12,8 +11,20 @@ export global Words {
     out property <string> port: "Port";
     out property <string> user-name: "User name";
     out property <string> label-password: "Password";
-    out property <string> encrypt-connection: "Encrypt connection";
-    out property <string> device-name: "Device name";
+    out property <string> encryption: "Encryption";
+    out property <string> encrypt: "Use encryption";
+    out property <string> secure: "Encryption is tried first. If that fails, you can try without it, but others on your network could then read your password and commands.";
+    out property <string> prefix: "Topic prefix";
+    out property <string> copy: "Copy";
+    out property <string> copy-device: "Copy device ID";
+    out property <string> copy-prefix: "Copy topic prefix";
+    out property <string> usual: "Use port ";
+    out property <string> keep-port: "Keep port ";
+    out property <string> method: "How to connect to Home Assistant";
+    out property <string> integration: "Display2MQTT integration (recommended)";
+    out property <string> integration-help: "Add Display2MQTT in Home Assistant, using the device ID and topic prefix above.";
+    out property <string> discovery-help: "The PC appears under MQTT by itself. Use this without the integration to avoid duplicates.";
+    out property <string> device-id: "Device ID";
     out property <string> about-display2mqtt: "About Display2MQTT";
     out property <string> about-description: "Switches your display layouts, from this PC or from Home Assistant";
     out property <string> background-log: "Background log";
@@ -60,12 +71,11 @@ export global Words {
     out property <string> reload: "Reload";
     out property <string> test: "Test connection";
     out property <string> plain: "Try without encryption";
-    out property <string> risk: "Without encryption, others on your network can read your password and commands.";
+    out property <string> risk: "Encryption is off. Others on your network can read your password and commands.";
     out property <string> allow: "Home Assistant may switch to";
     out property <string> explain: "Allowed profiles can switch your displays without asking you first.";
     out property <string> restore: "Allow Home Assistant to bring back the last working layout";
-    out property <string> discovery: "Show this PC in Home Assistant";
-    out property <string> on: "On";
+    out property <string> discovery: "MQTT discovery";
     out property <string> back: "Back";
     out property <string> profilehelp: "Try a layout for 15 seconds. Choose Keep layout to keep using it.";
     out property <string> deletehelp: "Delete this saved layout?";

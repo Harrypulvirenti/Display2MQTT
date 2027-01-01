@@ -108,6 +108,8 @@ if ($Scenario -eq 'F') {
 if ($Scenario -eq 'D') {
     $null = Find-Control 'Connect Home Assistant'
     Press-Button 'Home Assistant' -PointerClick
+    $null = Find-Control 'Copy device ID'
+    $null = Find-Control 'Copy topic prefix'
     $null = Find-Control 'Test connection'
     Press-Button 'Startup' -PointerClick
     $null = Find-Control 'Refresh'
@@ -136,6 +138,8 @@ if ($Scenario -in 'D', 'E') {
 
 function Complete-Setup {
     $null = Find-Control 'Skip for now'
+    $null = Find-Control 'Copy device ID'
+    $null = Find-Control 'Copy topic prefix'
     Write-Host 'Broker page reached'
     if ($Scenario -in 'B', 'C', 'F') { Start-Sleep -Milliseconds 800 }
     Press-Button 'Skip for now'
