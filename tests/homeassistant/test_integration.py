@@ -443,7 +443,7 @@ async def test_kvm_example(hass):
 def test_mosquitto_guide():
     guide = " ".join(Path("docs/home-assistant.md").read_text().split())
     assert "long, unique password" in guide and "logins" in guide
-    assert "Anyone with a login" in guide
+    assert "anyone who can sign in to the broker, including Home Assistant users" in guide
     for word in ("acl_file", "customize", "access list"):
         assert word not in guide
 

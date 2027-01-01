@@ -22,8 +22,9 @@ If you already use it, keep your existing users and settings.
    Integrations* and set up the discovered MQTT broker.
 
 A separate login lets you change the PC password without changing the others.
-You do not need to change any other broker setting. Anyone with a login on
-this broker can switch the layouts you allow, so share its logins with care.
+You do not need to change any other broker setting. With the default
+settings, anyone who can sign in to the broker, including Home Assistant
+users, can switch the layouts you allow.
 
 ## Choose how the PC connects
 

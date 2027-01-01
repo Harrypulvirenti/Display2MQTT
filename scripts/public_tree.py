@@ -151,12 +151,11 @@ REVIEWED = {
 }
 
 
-# Only these exact public repository links, owner and upstream report.
+# Only these exact public repository links and owner.
 PUBLIC_LINKS = {
     ("custom_components/display2mqtt/manifest.json", "0a7f1e078757da41454d"),
     ("custom_components/display2mqtt/manifest.json", "6ef91c3f60168cd747c5"),
     ("custom_components/display2mqtt/manifest.json", "436d366839af22640244"),
-    ("docs/home-assistant.md", "d2b0297fb0c89e9bafe8"),
     ("docs/home-assistant.md", "969f4467d27b596c4fca"),
 }
 
